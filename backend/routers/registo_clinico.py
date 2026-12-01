@@ -243,14 +243,16 @@ def _novos(animal_id: int, limite: int = 10) -> list[dict]:
 
 def _inseminacoes(animal_id: int, limite: int = 10) -> list[dict]:
     """Inseminações da égua (uma por operação), no formato do historial:
-    aparecem no Diário clínico entre os exames (só leitura)."""
+    aparecem no Diário clínico entre os exames, com os dados da inseminação
+    (só leitura; corrigem-se na Atividade)."""
     with get_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
                 """
                 SELECT i.operation_id::text, MIN(i.data_inseminacao), MIN(i.hora_inseminacao),
                        MIN(COALESCE(g.nome, i.garanhao)), BOOL_OR(COALESCE(i.fresco, FALSE)),
-                       SUM(COALESCE(i.palhetas_gastas, 0)), MIN(i.utilizador), MIN(COALESCE(i.resultado, 'pendente')), MIN(i.id)
+                       SUM(COALESCE(i.palhetas_gastas, 0)), MIN(i.utilizador), MIN(COALESCE(i.resultado, 'pendente')), MIN(i.id),
+                       MIN(NULLIF(TRIM(i.observacoes), '')), MIN(i.data_resultado)
                 FROM inseminacoes i LEFT JOIN animais g ON g.id = i.animal_id_garanhao
                 WHERE i.animal_id_egua = %s AND i.operation_id IS NOT NULL
                 GROUP BY i.operation_id
@@ -259,12 +261,36 @@ def _inseminacoes(animal_id: int, limite: int = 10) -> list[dict]:
                 (animal_id, limite),
             )
             rows = cur.fetchall()
+            ops = [r[0] for r in rows]
+            # Lotes usados em cada inseminação (congelado): quantas palhetas e de onde.
+            cur.execute(
+                """
+                SELECT i.operation_id::text, i.estoque_id, i.palhetas_gastas, e.data_embriovet, d.nome, c.codigo, e.canister, e.andar
+                FROM inseminacoes i
+                LEFT JOIN estoque_dono e ON e.id = i.estoque_id
+                LEFT JOIN dono d ON d.id = e.dono_id
+                LEFT JOIN contentores c ON c.id = e.contentor_id
+                WHERE i.operation_id::text = ANY(%s) AND i.estoque_id IS NOT NULL
+                ORDER BY i.id
+                """,
+                (ops,),
+            )
+            lotes: dict[str, list] = {}
+            for op, lote, palhetas, prod, dono, cont, can, andar in cur.fetchall():
+                lotes.setdefault(op, []).append({
+                    "lote": lote, "palhetas": int(palhetas or 0), "producao": prod, "dono": dono,
+                    "local": f"{cont} · C{can} · A{andar}" if cont else None,
+                })
     out = []
-    for op, dia, hora, garanhao, fresco, palhetas, utilizador, resultado, iid in rows:
+    for op, dia, hora, garanhao, fresco, palhetas, utilizador, resultado, iid, obs, data_res in rows:
         quando = f"{dia.isoformat()}T{hora.strftime('%H:%M:%S') if hora else '00:00:00'}"
         out.append({
             "id": iid, "data_registo": quando, "dados": {}, "prioritario": False, "utilizador": utilizador, "antigo": False,
-            "inseminacao": {"ref": op, "garanhao": garanhao, "fresco": bool(fresco), "palhetas": int(palhetas or 0), "resultado": resultado},
+            "inseminacao": {
+                "ref": op, "garanhao": garanhao, "fresco": bool(fresco), "palhetas": int(palhetas or 0),
+                "resultado": resultado, "data_resultado": data_res.isoformat() if data_res else None,
+                "observacoes": obs, "lotes": lotes.get(op, []),
+            },
         })
     return out
 

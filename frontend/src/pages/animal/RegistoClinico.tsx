@@ -108,14 +108,27 @@ interface Historico {
   texto?: string;
   dados: Dados;
   /** Inseminação (entra na cronologia do diário, só leitura). */
-  inseminacao?: { ref: string; garanhao: string | null; fresco: boolean; palhetas: number; resultado: string };
+  inseminacao?: {
+    ref: string;
+    garanhao: string | null;
+    fresco: boolean;
+    palhetas: number;
+    resultado: string;
+    data_resultado: string | null;
+    observacoes: string | null;
+    lotes: { lote: number; palhetas: number; producao: string | null; dono: string | null; local: string | null }[];
+  };
 }
 
-/** "Inseminação — Rubi Real · sémen fresco" / "… · 2 palhetas". */
+/** "Rubi Real · Sémen fresco · Pendente" / "… · Congelado 2 palhetas · …". */
 function useTextoInseminacao() {
   const t = useT();
   return (i: NonNullable<Historico["inseminacao"]>) =>
-    `${i.garanhao ?? "—"} · ${i.fresco ? t("web.insem.fresh.label") : t("web.billing.straws", { count: i.palhetas })}`;
+    [
+      i.garanhao ?? "—",
+      i.fresco ? t("web.insem.fresh.label") : `${t("web.insem.kind.frozen")} ${t("web.billing.straws", { count: i.palhetas })}`,
+      t(`web.animal.result.${i.resultado}`),
+    ].join(" · ");
 }
 const chaveHistorico = (h: Historico) => `${h.inseminacao ? "i" : h.antigo ? "a" : "n"}${h.id}`;
 interface Resposta {
@@ -743,9 +756,27 @@ function Desenho({ dados, onTocar }: { dados: Dados; onTocar: (p: Parte) => void
 function useLinhasDetalhe() {
   const t = useT();
   const resumo = useResumo();
-  const textoIns = useTextoInseminacao();
   return (h: Historico): [string, ReactNode][] => {
-    if (h.inseminacao) return [[t("web.task.inseminar"), textoIns(h.inseminacao)]];
+    if (h.inseminacao) {
+      const i = h.inseminacao;
+      const linhas: [string, ReactNode][] = [
+        [t("label.garanhao"), i.garanhao ?? "—"],
+        [t("web.insem.kind.title"), i.fresco ? t("web.insem.fresh.label") : `${t("web.insem.kind.frozen")} · ${t("web.billing.straws", { count: i.palhetas })}`],
+      ];
+      for (const l of i.lotes)
+        linhas.push([
+          t("web.registo.lot", { id: l.lote }),
+          [t("web.billing.straws", { count: l.palhetas }), l.producao && `${t("web.registo.produced")} ${l.producao}`, l.dono, l.local]
+            .filter(Boolean)
+            .join(" · "),
+        ]);
+      linhas.push([
+        t("web.registo.result"),
+        `${t(`web.animal.result.${i.resultado}`)}${i.data_resultado ? ` · ${dayjs(i.data_resultado).format("DD/MM/YYYY")}` : ""}`,
+      ]);
+      if (i.observacoes) linhas.push([t("web.stays.form.notes"), i.observacoes]);
+      return linhas;
+    }
     if (h.antigo) return [[t("web.registo.old"), h.texto || "—"]];
     const d = h.dados;
     const com = (corpo: ReactNode, comentario?: string) => (

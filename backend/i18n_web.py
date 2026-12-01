@@ -2278,3 +2278,10 @@ for _k, *_txt in [
 ]:
     for _lang, _v in zip(("pt-PT", "en", "fr", "de"), _txt):
         WEB_TRANSLATIONS[_lang][f"web.next_visit.{_k}"] = _v
+for _k, *_txt in [
+    ("web.registo.lot", "Lote {id}", "Lot {id}", "Lot {id}", "Charge {id}"),
+    ("web.registo.produced", "produzido", "produced", "produit", "produziert"),
+    ("web.registo.result", "Resultado", "Result", "Résultat", "Ergebnis"),
+]:
+    for _lang, _v in zip(("pt-PT", "en", "fr", "de"), _txt):
+        WEB_TRANSLATIONS[_lang].setdefault(_k, _v)
