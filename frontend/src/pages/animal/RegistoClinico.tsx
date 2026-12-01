@@ -107,7 +107,17 @@ interface Historico {
   antigo: boolean;
   texto?: string;
   dados: Dados;
+  /** Inseminação (entra na cronologia do diário, só leitura). */
+  inseminacao?: { ref: string; garanhao: string | null; fresco: boolean; palhetas: number; resultado: string };
 }
+
+/** "Inseminação — Rubi Real · sémen fresco" / "… · 2 palhetas". */
+function useTextoInseminacao() {
+  const t = useT();
+  return (i: NonNullable<Historico["inseminacao"]>) =>
+    `${i.garanhao ?? "—"} · ${i.fresco ? t("web.insem.fresh.label") : t("web.billing.straws", { count: i.palhetas })}`;
+}
+const chaveHistorico = (h: Historico) => `${h.inseminacao ? "i" : h.antigo ? "a" : "n"}${h.id}`;
 interface Resposta {
   cliente: string | null;
   local: string | null;
@@ -733,7 +743,9 @@ function Desenho({ dados, onTocar }: { dados: Dados; onTocar: (p: Parte) => void
 function useLinhasDetalhe() {
   const t = useT();
   const resumo = useResumo();
+  const textoIns = useTextoInseminacao();
   return (h: Historico): [string, ReactNode][] => {
+    if (h.inseminacao) return [[t("web.task.inseminar"), textoIns(h.inseminacao)]];
     if (h.antigo) return [[t("web.registo.old"), h.texto || "—"]];
     const d = h.dados;
     const com = (corpo: ReactNode, comentario?: string) => (
@@ -827,8 +839,11 @@ function Detalhe({ h }: { h: Historico }) {
 function useResumoLinha() {
   const t = useT();
   const resumo = useResumo();
+  const textoIns = useTextoInseminacao();
   return (h: Historico) =>
-    h.antigo
+    h.inseminacao
+      ? `${t("web.task.inseminar")}: ${textoIns(h.inseminacao)}`
+      : h.antigo
       ? h.texto || "—"
       : (["OE", "OD", "UT", "CER", "TX", "OVU", "DG"] as Ficha[])
           .map((f) => resumo(h.dados, f) && `${f}: ${resumo(h.dados, f)}`)
@@ -847,6 +862,7 @@ export function RegistoClinico({ animal, onConsulta }: { animal: Animal; onConsu
   const notifyError = useNotifyError();
   const resumo = useResumo();
   const resumoLinha = useResumoLinha();
+  const textoInseminacao = useTextoInseminacao();
   // "Ver todos": o historial inteiro em vez dos últimos.
   const [todos, setTodos] = useState(false);
   const q = useQuery({
@@ -967,7 +983,7 @@ export function RegistoClinico({ animal, onConsulta }: { animal: Animal; onConsu
             ) : (
               ultimos.map((h) => (
                 <List.Item
-                  key={`${h.antigo ? "a" : "n"}${h.id}`}
+                  key={chaveHistorico(h)}
                   onClick={() => setDetalhe(h)}
                   description={resumoLinha(h)}
                   extra={<span style={{ fontSize: 12 }}>{h.utilizador ?? "—"}</span>}
@@ -1005,7 +1021,7 @@ export function RegistoClinico({ animal, onConsulta }: { animal: Animal; onConsu
             {detalhe && (
               <>
                 <Detalhe h={detalhe} />
-                {!detalhe.antigo && (
+                {!detalhe.antigo && !detalhe.inseminacao && (
                   <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
                     <MButton style={{ flex: 1 }} color="danger" fill="outline" onClick={() => perguntarApagar(detalhe)}>
                       {t("btn.delete")}
@@ -1021,12 +1037,18 @@ export function RegistoClinico({ animal, onConsulta }: { animal: Animal; onConsu
         </>
       );
 
+    const textoIns = textoInseminacao;
     const coluna = (f: Ficha) => ({
       title: f,
       key: f,
-      onCell: (h: Historico) => (h.antigo ? { colSpan: f === "OE" ? 6 : 0 } : {}),
+      onCell: (h: Historico) => (h.inseminacao ? { colSpan: f === "OE" ? 7 : 0 } : h.antigo ? { colSpan: f === "OE" ? 6 : 0 } : {}),
       render: (_: unknown, h: Historico) =>
-        h.antigo ? (
+        h.inseminacao ? (
+          <>
+            <Tag color="magenta">{t("web.task.inseminar")}</Tag>
+            {textoIns(h.inseminacao)}
+          </>
+        ) : h.antigo ? (
           <>
             <Tag>{t("web.registo.old")}</Tag>
             {h.texto || "—"}
@@ -1058,7 +1080,7 @@ export function RegistoClinico({ animal, onConsulta }: { animal: Animal; onConsu
               </Button>
             </Flex>
           )}
-          rowKey={(h) => `${h.antigo ? "a" : "n"}${h.id}`}
+          rowKey={chaveHistorico}
           dataSource={ultimos}
           pagination={false}
           locale={{ emptyText: t("web.animal.no_records") }}
@@ -1094,7 +1116,7 @@ export function RegistoClinico({ animal, onConsulta }: { animal: Animal; onConsu
           title={t("web.registo.detail")}
           width={560}
           footer={
-            detalhe && !detalhe.antigo ? (
+            detalhe && !detalhe.antigo && !detalhe.inseminacao ? (
               <Space>
                 <Button danger onClick={() => perguntarApagar(detalhe)}>
                   {t("btn.delete")}
@@ -1186,7 +1208,8 @@ export function RegistoClinico({ animal, onConsulta }: { animal: Animal; onConsu
       <FichaDG atual={dados.DG} onGuardar={(v) => guardarParte("DG", v)} />
     ) : null;
   // Ao corrigir, o "último registo" de referência é o anterior a este.
-  const referencia = novo.id ? r.historico.find((h) => h.antigo || h.id !== novo.id) : r.historico[0];
+  const exames = r.historico.filter((h) => !h.inseminacao);
+  const referencia = novo.id ? exames.find((h) => h.antigo || h.id !== novo.id) : exames[0];
   const titulo = novo.id ? t("web.registo.editing") : t("web.registo.new_button");
   // [rótulo, ação, já preenchido, obrigatório hoje (tarefa D+1 / DG por fazer)]
   const pedeHoje = !novo.id;

@@ -476,3 +476,17 @@ def test_inseminacao_marcada_pode_ser_a_proxima_consulta(ctx):
     assert c.put(f"/api/animais/{aid}/proxima-consulta/inseminacao", json={"data": novo}).status_code == 200
     e = c.get(f"/api/animais/{aid}/proxima-consulta").json()
     assert e["falta"] is False and e["inseminar"]["data"] == novo and e["marcada"] is None
+
+
+def test_inseminacoes_aparecem_no_diario(ctx):
+    # A inseminação entra na cronologia do Diário clínico, entre os exames.
+    c, aid = ctx["c"], ctx["animal"]()
+    c.post(f"/api/animais/{aid}/registos", json=_registo(CER={"grau": 2}))
+    r = c.post("/api/inseminacoes", json={
+        "animal_id_egua": aid, "garanhao": f"{P}Zeus", "data_inseminacao": date.today().isoformat(), "hora_inseminacao": "23:59",
+        "linhas": [], "fresco": True,
+    })
+    assert r.status_code == 201, r.text
+    h = c.get(f"/api/animais/{aid}/registos").json()["historico"]
+    assert h[0]["inseminacao"]["fresco"] is True and h[0]["inseminacao"]["garanhao"] == f"{P}Zeus"
+    assert h[1]["dados"]["CER"]["grau"] == 2

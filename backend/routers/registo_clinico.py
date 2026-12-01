@@ -241,6 +241,34 @@ def _novos(animal_id: int, limite: int = 10) -> list[dict]:
     ]
 
 
+def _inseminacoes(animal_id: int, limite: int = 10) -> list[dict]:
+    """Inseminações da égua (uma por operação), no formato do historial:
+    aparecem no Diário clínico entre os exames (só leitura)."""
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT i.operation_id::text, MIN(i.data_inseminacao), MIN(i.hora_inseminacao),
+                       MIN(COALESCE(g.nome, i.garanhao)), BOOL_OR(COALESCE(i.fresco, FALSE)),
+                       SUM(COALESCE(i.palhetas_gastas, 0)), MIN(i.utilizador), MIN(COALESCE(i.resultado, 'pendente')), MIN(i.id)
+                FROM inseminacoes i LEFT JOIN animais g ON g.id = i.animal_id_garanhao
+                WHERE i.animal_id_egua = %s AND i.operation_id IS NOT NULL
+                GROUP BY i.operation_id
+                ORDER BY MIN(i.data_inseminacao) DESC LIMIT %s
+                """,
+                (animal_id, limite),
+            )
+            rows = cur.fetchall()
+    out = []
+    for op, dia, hora, garanhao, fresco, palhetas, utilizador, resultado, iid in rows:
+        quando = f"{dia.isoformat()}T{hora.strftime('%H:%M:%S') if hora else '00:00:00'}"
+        out.append({
+            "id": iid, "data_registo": quando, "dados": {}, "prioritario": False, "utilizador": utilizador, "antigo": False,
+            "inseminacao": {"ref": op, "garanhao": garanhao, "fresco": bool(fresco), "palhetas": int(palhetas or 0), "resultado": resultado},
+        })
+    return out
+
+
 def _antigos(animal_id: int, limite: int = 10) -> list[dict]:
     """Registos do diário antigo, convertidos para o mesmo formato (só leitura)."""
     with get_connection() as conn:
@@ -285,7 +313,10 @@ def listar(animal_id: int, todos: bool = False, _user: dict = Depends(get_curren
     # Por omissão os últimos 10; `todos` traz o historial inteiro (rever os
     # exames à volta de uma inseminação antiga).
     n = 5000 if todos else 10
-    historico = sorted(_novos(animal_id, n) + _antigos(animal_id, n), key=lambda r: r["data_registo"] or "", reverse=True)[:n]
+    # As inseminações entram na mesma cronologia que os exames.
+    historico = sorted(
+        _novos(animal_id, n) + _antigos(animal_id, n) + _inseminacoes(animal_id, n), key=lambda r: r["data_registo"] or "", reverse=True
+    )[:n]
     tratamentos = [
         {"data_registo": r["data_registo"], "texto": resumo_tx(Tratamento(**r["dados"]["TX"]))}
         for r in _novos(animal_id, 30)
