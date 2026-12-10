@@ -490,3 +490,37 @@ def test_inseminacoes_aparecem_no_diario(ctx):
     h = c.get(f"/api/animais/{aid}/registos").json()["historico"]
     assert h[0]["inseminacao"]["fresco"] is True and h[0]["inseminacao"]["garanhao"] == f"{P}Zeus"
     assert h[1]["dados"]["CER"]["grau"] == 2
+
+
+def test_depois_da_ovulacao_diagnostico_transferencia_ou_sem_efeito(ctx):
+    c, aid = ctx["c"], ctx["animal"]()
+    hoje = date.today()
+    tarefas = lambda tipo: _todas(  # noqa: E731
+        "SELECT data_tarefa, motivo FROM trabalho_diario WHERE animal_id = %s AND tipo = %s AND NOT concluida ORDER BY id",
+        (aid, tipo),
+    )
+    falta = lambda: c.get(f"/api/animais/{aid}/proxima-consulta").json()["falta"]  # noqa: E731
+    assert c.post(f"/api/animais/{aid}/registos", json=_registo(OE={"foliculos": [{"tamanho": None, "achados": ["OV"]}]})).status_code == 201
+    assert falta() is True
+    url = f"/api/animais/{aid}/apos-ovulacao"
+
+    # Diagnóstico: o dia tem de ser depois de hoje; esse dia é a próxima consulta.
+    assert c.post(url, json={"decisao": "diagnostico"}).status_code == 422
+    assert c.post(url, json={"decisao": "diagnostico", "data": hoje.isoformat()}).status_code == 422
+    assert c.post(url, json={"decisao": "diagnostico", "data": (hoje + timedelta(days=14)).isoformat()}).status_code == 200
+    assert falta() is False
+    # Escolher de novo muda o dia (não fica outro).
+    assert c.post(url, json={"decisao": "diagnostico", "data": (hoje + timedelta(days=15)).isoformat()}).status_code == 200
+    assert [d for d, _ in tarefas("diagnostico_gestacao")] == [hoje + timedelta(days=15)]
+
+    # Transferência de embrião no dia escolhido.
+    assert c.post(url, json={"decisao": "transferencia", "data": (hoje + timedelta(days=8)).isoformat()}).status_code == 200
+    assert [d for d, _ in tarefas("transferencia_embriao")] == [hoje + timedelta(days=8)]
+
+    # Sem efeito: PG daqui a 5 dias (tratamento, a amarelo no Trabalho diário).
+    assert c.post(url, json={"decisao": "sem_efeito"}).status_code == 200
+    (dia, motivo), = tarefas("tratamento")
+    assert dia == hoje + timedelta(days=5) and motivo.startswith("Tratamento: PG")
+    # A lista das éguas mostra a próxima consulta (o dia escolhido conta).
+    eguas = {x["id"]: x for x in c.get("/api/animais/eguas").json()}
+    assert eguas[aid]["proxima_consulta"] is not None

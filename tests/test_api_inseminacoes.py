@@ -100,7 +100,8 @@ def test_registar_desconta_stock_e_cria_tarefas(ctx):
     assert d["data_1o_diagnostico"] == (date.today() + timedelta(days=14)).isoformat()
     assert _stock(ctx["lote"]) == 7
     tipos = {t for (t,) in _tarefas(ctx["egua"])}
-    assert {"verificar_ovulacao", "diagnostico_gestacao"} <= tipos
+    # O diagnóstico já não se marca sozinho (escolhe-se ao marcar ovulação).
+    assert "verificar_ovulacao" in tipos and "diagnostico_gestacao" not in tipos
 
     # Editar: passa para 5 palhetas (as 3 antigas voltam ao lote).
     op = _um("SELECT operation_id::text FROM inseminacoes WHERE animal_id_egua = %s", (ctx["egua"],))[0]
@@ -120,7 +121,7 @@ def test_semen_fresco_nao_gasta_stock_e_segue_os_mesmos_passos(ctx):
     assert r.status_code == 201, r.text
     assert r.json()["total_palhetas"] == 0 and r.json()["data_1o_diagnostico"] == (date.today() + timedelta(days=14)).isoformat()
     assert _stock(ctx["lote"]) == 10
-    assert {"verificar_ovulacao", "diagnostico_gestacao"} <= {t for (t,) in _tarefas(ctx["egua"])}
+    assert "verificar_ovulacao" in {t for (t,) in _tarefas(ctx["egua"])}
     linha = _um("SELECT fresco, estoque_id, palhetas_gastas, animal_id_garanhao IS NOT NULL, operation_id::text FROM inseminacoes WHERE animal_id_egua = %s", (ctx["egua"],))
     assert linha[:4] == (True, None, 0, True)
     # Corrigir: muda o garanhão e a hora; não se passa a congelado.
@@ -240,8 +241,8 @@ def test_primeiro_dg_feito_tarde_e_d14_e_agenda_confirmacoes(ctx):
     abertas = {t for (t,) in _tarefas(ctx["egua"])}
     assert {"confirmacao_gestacao", "segunda_confirmacao"} <= abertas
     assert _um(
-        "SELECT concluida FROM trabalho_diario WHERE animal_id = %s AND tipo = 'diagnostico_gestacao'", (ctx["egua"],)
-    )[0] is True
+        "SELECT COUNT(*) FROM trabalho_diario WHERE animal_id = %s AND tipo = 'diagnostico_gestacao' AND NOT concluida", (ctx["egua"],)
+    )[0] == 0
     # A seguir é a confirmação D+28.
     assert _historial(ctx)[a]["etapa"] == "D+28"
 
@@ -268,12 +269,12 @@ def test_nova_inseminacao_fecha_o_ciclo_anterior_e_dg_cedo_recusado(ctx):
     b = _inseminar(ctx, 0)
     h = _historial(ctx)
     assert h[a]["resultado"] == "falhou" and h[a]["pode_resultado"] is False
-    # As tarefas de DG que eram de "a" ficam canceladas; fica só o D+14 de "b".
+    # Sem DG marcado sozinho: nenhum diagnóstico por fazer.
     abertas = _um(
         "SELECT array_agg(data_tarefa ORDER BY data_tarefa) FROM trabalho_diario WHERE animal_id = %s AND NOT concluida AND tipo = 'diagnostico_gestacao'",
         (ctx["egua"],),
     )[0]
-    assert abertas == [date.today() + timedelta(days=14)]
+    assert abertas is None
     assert _resultado(ctx, b, "positivo").json()["detail"]["code"] == "web.registo.error.dg_too_early"
 
 

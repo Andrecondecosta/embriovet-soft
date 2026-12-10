@@ -15,11 +15,12 @@ import type { Estadia } from "../estadias/api";
 import { ResumoTab } from "./ResumoTab";
 import { RegistoClinico } from "./RegistoClinico";
 import { ProximaConsulta, useEstadoConsulta } from "./ProximaConsulta";
+import { AposOvulacao } from "./AposOvulacao";
 import { LocalizacaoExterna } from "./Localizacao";
 import { AlertasTab, EstadiasAnimalTab, FertilidadeTab, ProducaoTab, ReprodutivoTab } from "./OutrosTabs";
 
 /** Separadores da ficha — como a app atual, variam com o tipo do animal. */
-function separadores(animal: Animal, onConsulta: () => void) {
+function separadores(animal: Animal, onConsulta: (ovulacao: string | null) => void) {
   if (animal.tipo === "garanhao")
     return [
       { id: "resumo", label: "web.animal.tab.summary", el: <ResumoTab animal={animal} /> },
@@ -52,6 +53,8 @@ export function AnimalPage() {
   const [mudarTipo, setMudarTipo] = useState<EntradaAberta | null>(null);
   // Próxima consulta: abre sozinha depois de gravar uma consulta.
   const [proxima, setProxima] = useState(false);
+  // Consulta com ovulação: antes, o quadro do passo seguinte (dia da ovulação).
+  const [ovulacao, setOvulacao] = useState<string | null>(null);
   const consulta = useEstadoConsulta(id, !!animal && animal.tipo !== "garanhao").data;
 
   if (q.isError)
@@ -69,7 +72,7 @@ export function AnimalPage() {
       <Spin style={{ display: "block", margin: 48 }} />
     );
 
-  const tabs = separadores(animal, () => setProxima(true));
+  const tabs = separadores(animal, (ov) => (ov ? setOvulacao(ov) : setProxima(true)));
   const tab = tabs.find((x) => x.id === params.get("tab"))?.id ?? "resumo";
   const mudar = (v: string) => setParams((p) => (v === "resumo" ? p.delete("tab") : p.set("tab", v), p), { replace: true });
   const etiquetas = (
@@ -132,6 +135,18 @@ export function AnimalPage() {
       <RegistarSaida estadia={saida} onClose={() => setSaida(null)} />
       <MudarTipo entrada={mudarTipo} onClose={() => setMudarTipo(null)} />
       {animal.tipo !== "garanhao" && <ProximaConsulta animalId={animal.id} nome={animal.nome} aberto={proxima} onClose={() => setProxima(false)} />}
+      {animal.tipo !== "garanhao" && (
+        <AposOvulacao
+          animalId={animal.id}
+          nome={animal.nome}
+          ovulacao={ovulacao}
+          onClose={(feito) => {
+            setOvulacao(null);
+            // "Agora não": a próxima consulta continua obrigatória.
+            if (!feito) setProxima(true);
+          }}
+        />
+      )}
     </>
   );
 

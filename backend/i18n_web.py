@@ -2286,3 +2286,23 @@ for _k, *_txt in [
 ]:
     for _lang, _v in zip(("pt-PT", "en", "fr", "de"), _txt):
         WEB_TRANSLATIONS[_lang].setdefault(_k, _v)
+for _lang, _v in zip(("pt-PT", "en", "fr", "de"), ("Transferência de embrião", "Embryo transfer", "Transfert d’embryon", "Embryotransfer")):
+    WEB_TRANSLATIONS[_lang].setdefault("web.task.transferencia_embriao", _v)
+# Quadro que abre ao gravar uma consulta com ovulação.
+for _k, *_txt in [
+    ("title", "Ovulação — {name}", "Ovulation — {name}", "Ovulation — {name}", "Ovulation — {name}"),
+    ("question", "O que se segue?", "What comes next?", "Et ensuite ?", "Wie geht es weiter?"),
+    ("diagnostico", "Diagnóstico", "Diagnosis", "Diagnostic", "Diagnose"),
+    ("transferencia", "Transferência de embrião", "Embryo transfer", "Transfert d’embryon", "Embryotransfer"),
+    ("sem_efeito", "Sem efeito", "No effect", "Sans effet", "Ohne Wirkung"),
+    ("day_diagnostico", "Dia do diagnóstico", "Diagnosis day", "Jour du diagnostic", "Tag der Diagnose"),
+    ("day_transferencia", "Dia da transferência", "Transfer day", "Jour du transfert", "Tag des Transfers"),
+    ("pg", "Fica marcada PG para {data}.", "PG will be scheduled for {data}.", "PG prévue le {data}.", "PG wird für {data} geplant."),
+    ("help", "O dia escolhido fica como próxima consulta.", "The chosen day becomes the next visit.",
+     "Le jour choisi devient la prochaine consultation.", "Der gewählte Tag wird die nächste Untersuchung."),
+    ("save", "Gravar", "Save", "Enregistrer", "Speichern"),
+    ("later", "Agora não", "Not now", "Pas maintenant", "Nicht jetzt"),
+    ("saved", "{what} marcado para {data}.", "{what} scheduled for {data}.", "{what} prévu le {data}.", "{what} für {data} geplant."),
+]:
+    for _lang, _v in zip(("pt-PT", "en", "fr", "de"), _txt):
+        WEB_TRANSLATIONS[_lang].setdefault(f"web.ovulation.{_k}", _v)

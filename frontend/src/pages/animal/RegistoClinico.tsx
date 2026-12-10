@@ -884,7 +884,11 @@ function useResumoLinha() {
 
 // ── Diário clínico ──────────────────────────────────────────────────────────
 
-export function RegistoClinico({ animal, onConsulta }: { animal: Animal; onConsulta?: () => void }) {
+/** Houve ovulação neste exame (OV num folículo, ou o antigo OVU "sim")? */
+const ovulou = (d: Dados) =>
+  [d.OE, d.OD].some((o) => o?.foliculos.some((f) => f.achados.includes("OV"))) || d.OVU?.ovulacao === "sim";
+
+export function RegistoClinico({ animal, onConsulta }: { animal: Animal; onConsulta?: (ovulacao: string | null) => void }) {
   const t = useT();
   const isMobile = useIsMobile();
   const navigate = useNavigate();
@@ -1212,8 +1216,9 @@ export function RegistoClinico({ animal, onConsulta }: { animal: Animal; onConsu
             .join(" "),
         );
         if (x.dg_mesmo_dia) notifyWarning(t("web.registo.dg_same_day"));
-        // Consulta gravada: marca-se já a próxima (obrigatório).
-        onConsulta?.();
+        // Consulta gravada: marca-se já a próxima (obrigatório). Com ovulação,
+        // primeiro pergunta-se o passo seguinte (diagnóstico, transferência, sem efeito).
+        onConsulta?.(ovulou(novo.dados) ? dayjs(novo.data).format("YYYY-MM-DD") : null);
       }
       setNovo(null);
     } catch (err) {

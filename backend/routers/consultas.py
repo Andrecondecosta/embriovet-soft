@@ -9,7 +9,8 @@ confirmações e tratamentos continuam. Um exame novo recomeça o ciclo.
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -220,3 +221,66 @@ def inseminacao_como_proxima(animal_id: int, d: InseminacaoIn, _user: dict = Dep
             )
         conn.commit()
     return {"ok": True}
+
+
+# ── Depois da ovulação ────────────────────────────────────────────────────
+# Ao gravar uma consulta com ovulação (OV) pergunta-se o passo seguinte:
+# diagnóstico ou transferência de embrião (no dia escolhido), ou sem efeito
+# (PG daqui a DIAS_PG_SEM_EFEITO dias). O dia escolhido é a próxima consulta.
+# O diagnóstico já não se marca sozinho ao inseminar: marca-se aqui.
+
+DIAS_PG_SEM_EFEITO = 5
+TIPO_DECISAO = {"diagnostico": "diagnostico_gestacao", "transferencia": "transferencia_embriao", "sem_efeito": "tratamento"}
+
+
+class AposOvulacaoIn(BaseModel):
+    decisao: Literal["diagnostico", "transferencia", "sem_efeito"]
+    data: date | None = None
+    # Dia da ovulação (o da consulta), só para o texto da tarefa.
+    ovulacao: date | None = None
+
+
+@router.post("/{animal_id:int}/apos-ovulacao")
+def apos_ovulacao(animal_id: int, d: AposOvulacaoIn, user: dict = Depends(get_current_user)):
+    hoje = date.today()
+    ovulacao = d.ovulacao or hoje
+    if d.decisao == "sem_efeito":
+        dia = hoje + timedelta(days=DIAS_PG_SEM_EFEITO)
+        motivo = f"Tratamento: PG — ovulação sem efeito ({ovulacao:%d/%m})"
+    else:
+        if d.data is None or d.data <= hoje:
+            raise _erro(422, "web.next_visit.error.future")
+        dia = d.data
+        nome = "Diagnóstico de gestação" if d.decisao == "diagnostico" else "Transferência de embrião"
+        motivo = f"{nome} — ovulação {ovulacao:%d/%m/%Y}"
+    tipo = TIPO_DECISAO[d.decisao]
+    estadia_id = _obter_estadia_activa(animal_id)
+    if estadia_id is None:
+        raise _erro(409, "web.animal.error.no_active_stay")
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            _egua(cur, animal_id)
+            # Diagnóstico / transferência: um só por fazer (escolher de novo muda o dia).
+            feito = None
+            if d.decisao != "sem_efeito":
+                cur.execute(
+                    """UPDATE trabalho_diario SET data_tarefa = %s, motivo = %s, urgencia = %s, utilizador = %s
+                       WHERE id = (SELECT id FROM trabalho_diario WHERE animal_id = %s AND NOT concluida AND tipo = %s
+                                   AND data_tarefa >= CURRENT_DATE ORDER BY data_tarefa, id LIMIT 1)
+                       RETURNING id""",
+                    (dia, motivo, _urgencia(dia), user["username"][:50], animal_id, tipo),
+                )
+                feito = cur.fetchone()
+            if not feito:
+                cur.execute(
+                    """INSERT INTO trabalho_diario (animal_id, estadia_id, data_tarefa, tipo, motivo, urgencia, criado_automaticamente, utilizador)
+                       VALUES (%s, %s, %s, %s, %s, %s, FALSE, %s)""",
+                    (animal_id, estadia_id, dia, tipo, motivo, _urgencia(dia), user["username"][:50]),
+                )
+            # O dia escolhido é a próxima consulta: não falta marcar outra.
+            cur.execute(
+                "UPDATE animais SET falta_proxima_consulta = FALSE, consultas_terminadas_em = NULL, consultas_terminadas_por = NULL WHERE id = %s",
+                (animal_id,),
+            )
+        conn.commit()
+    return {"ok": True, "tipo": tipo, "data": dia.isoformat()}

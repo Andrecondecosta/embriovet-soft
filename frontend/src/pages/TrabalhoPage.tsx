@@ -79,6 +79,7 @@ const CONSULTAS = new Set([
   "diagnostico_gestacao",
   "confirmacao_gestacao",
   "segunda_confirmacao",
+  "transferencia_embriao",
 ]);
 const SEMPRE_URGENTES = new Set(["inseminar", "induzir"]);
 const CORES = { vermelho: "#dc2626", amarelo: "#d48806", verde: "#389e0d" } as const;

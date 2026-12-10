@@ -326,16 +326,12 @@ def test_registar_inseminacao_completa_fks_datas_stock(
     assert d_conf == data_ins + timedelta(days=DIAS_CONFIRMACAO)
     assert d_2a == data_ins + timedelta(days=DIAS_2A_CONFIRMACAO)
 
-    # (b) Trabalho diário à data do 1º diagnóstico
+    # (b) O 1º diagnóstico já não se marca sozinho (escolhe-se ao marcar ovulação).
     cur.execute(
-        "SELECT tipo, data_tarefa, animal_id, estadia_id FROM trabalho_diario "
-        "WHERE estadia_id = %s AND tipo = 'diagnostico_gestacao'",
+        "SELECT COUNT(*) FROM trabalho_diario WHERE estadia_id = %s AND tipo = 'diagnostico_gestacao'",
         (egua_com_estadia["estadia_id"],),
     )
-    td = cur.fetchone()
-    assert td is not None, "Tarefa em trabalho_diario devia ter sido criada"
-    assert td[1] == data_ins + timedelta(days=DIAS_1O_DIAGNOSTICO)
-    assert td[2] == egua_com_estadia["animal_id"]
+    assert cur.fetchone()[0] == 0
 
     # (e) Desconto correcto: lote1 20-5=15, lote2 15-3=12
     cur.execute(
@@ -675,7 +671,7 @@ def test_tarefa_d1_criada_por_defeito(db, egua_com_estadia, stock_garanhao):
 
 
 def test_tarefa_d1_pode_ser_desativada(db, egua_com_estadia, stock_garanhao):
-    """`criar_tarefa_d1=False` → não cria tarefa D+1 (mas D+14 é sempre)."""
+    """`criar_tarefa_d1=False` → não cria tarefa D+1."""
     data_ins = date(2026, 6, 15)
     resultado = registar_inseminacao_completa(
         animal_id_egua=egua_com_estadia["animal_id"],
@@ -687,7 +683,7 @@ def test_tarefa_d1_pode_ser_desativada(db, egua_com_estadia, stock_garanhao):
         criar_tarefa_d1=False,
     )
     assert resultado["verificar_ovulacao_id"] is None
-    assert resultado["trabalho_diario_id"] is not None  # D+14 continua
+    assert resultado["trabalho_diario_id"] is None  # o DG escolhe-se ao marcar ovulação
 
     cur = db.cursor()
     cur.execute(
@@ -701,7 +697,7 @@ def test_tarefa_d1_pode_ser_desativada(db, egua_com_estadia, stock_garanhao):
         "WHERE estadia_id = %s AND tipo = 'diagnostico_gestacao'",
         (egua_com_estadia["estadia_id"],),
     )
-    assert cur.fetchone()[0] == 1
+    assert cur.fetchone()[0] == 0
     cur.close()
 
 

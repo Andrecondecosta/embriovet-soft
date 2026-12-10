@@ -498,10 +498,17 @@ def test_multi_lote_partilha_resultado_e_data(
 
 def test_find_operation_por_tarefa(db, egua_com_estadia, stock_garanhao):
     """`find_operation_por_tarefa` devolve os dados da operação
-    associada a uma tarefa D+14 recém-criada."""
+    associada a uma tarefa de diagnóstico (marcada depois da ovulação)."""
     data_ins = date(2026, 9, 1)
     res = _registar_operacao(egua_com_estadia, stock_garanhao, (4,), data_ins)
-    task_id = res["trabalho_diario_id"]
+    cur = db.cursor()
+    cur.execute(
+        """INSERT INTO trabalho_diario (animal_id, estadia_id, data_tarefa, tipo, motivo)
+           VALUES (%s, %s, %s, 'diagnostico_gestacao', 'Diagnóstico de gestação') RETURNING id""",
+        (egua_com_estadia["animal_id"], egua_com_estadia["estadia_id"], data_ins + timedelta(days=14)),
+    )
+    task_id = cur.fetchone()[0]
+    db.commit()
     info = find_operation_por_tarefa(task_id)
     assert info is not None
     assert str(info["operation_id"]) == res["operation_id"]

@@ -12,8 +12,8 @@ Uma única transacção cobre:
 3. INSERTs em `inseminacoes` (uma linha por lote), com FKs preenchidas.
 4. UPSERT em `acompanhamento_inseminacao` com as datas automáticas:
    D+14 (1º diagnóstico), D+28 (confirmação), D+45 (2ª confirmação).
-5. INSERT idempotente em `trabalho_diario` para a data D+14 (para a
-   égua aparecer na agenda semanal).
+5. (O 1º diagnóstico já não se marca sozinho: escolhe-se o dia no quadro
+   que abre ao marcar ovulação numa consulta — ver `apos_ovulacao`.)
 6. Desconto das palhetas em `estoque_dono`.
 
 Todos os passos partilham a mesma conexão/cursor — em caso de falha
@@ -443,32 +443,10 @@ def registar_inseminacao_completa(
                 (data_inseminacao, int(animal_id_egua), operation_id, data_inseminacao - timedelta(days=DIAS_MESMO_CIO)),
             )
 
-            # 5. Tarefa em `trabalho_diario` para D+14 (idempotente).
-            cur.execute(
-                """
-                INSERT INTO trabalho_diario (
-                    animal_id, estadia_id, data_tarefa, tipo, motivo,
-                    urgencia, criado_automaticamente, utilizador
-                )
-                SELECT %s, %s, %s, 'diagnostico_gestacao', %s,
-                       'hoje', TRUE, %s
-                WHERE NOT EXISTS (
-                    SELECT 1 FROM trabalho_diario
-                    WHERE animal_id = %s AND estadia_id = %s
-                      AND data_tarefa = %s
-                      AND tipo = 'diagnostico_gestacao'
-                )
-                RETURNING id
-                """,
-                (
-                    int(animal_id_egua), int(estadia_id), data_1o,
-                    f"1º diagnóstico de gestação — inseminação {data_inseminacao.strftime('%d/%m/%Y')}",
-                    utilizador,
-                    int(animal_id_egua), int(estadia_id), data_1o,
-                ),
-            )
-            td_row = cur.fetchone()
-            trabalho_diario_id = int(td_row[0]) if td_row else None
+            # 5. O 1º diagnóstico (D+14) já não se marca sozinho: o dia
+            #    escolhe-se ao marcar ovulação na consulta (diagnóstico,
+            #    transferência de embrião ou sem efeito).
+            trabalho_diario_id = None
 
             # 6. Tarefa opcional D+1 — verificação de ovulação (idempotente).
             verificar_ovulacao_id: Optional[int] = None

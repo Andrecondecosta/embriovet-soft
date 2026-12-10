@@ -92,7 +92,8 @@ def pesquisar_animais(
 def todas_as_eguas(_user: dict = Depends(get_current_user)):
     """Todas as éguas e receptoras ativas (separador Éguas): dono, se está
     na clínica, estado reprodutivo, próxima consulta por fazer (a mais antiga,
-    em atraso incluída) e data do último registo clínico."""
+    em atraso incluída; o diagnóstico ou a transferência escolhidos depois da
+    ovulação também contam) e data do último registo clínico."""
     with get_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
@@ -104,7 +105,8 @@ def todas_as_eguas(_user: dict = Depends(get_current_user)):
                        (SELECT MAX(r.data_registo) FROM registo_clinico r WHERE r.animal_id = a.id) AS ultimo_registo,
                        (SELECT MIN(t.data_tarefa) FROM trabalho_diario t
                          WHERE t.animal_id = a.id AND NOT t.concluida
-                           AND t.tipo IN ('observacao_clinica', 'primeira_observacao')) AS proxima_consulta
+                           AND t.tipo IN ('observacao_clinica', 'primeira_observacao',
+                                          'diagnostico_gestacao', 'transferencia_embriao')) AS proxima_consulta
                 FROM animais a
                 LEFT JOIN dono d ON d.id = a.dono_id
                 WHERE a.ativo = TRUE AND a.tipo IN ('egua', 'receptora')

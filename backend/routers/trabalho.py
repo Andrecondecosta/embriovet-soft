@@ -148,7 +148,7 @@ def cancelar(tarefa_id: int, user: dict = Depends(get_current_user)):
 # As mesmas cores do ecrã: tratamentos (amarelo), consultas e diagnósticos
 # (verde), urgentes (vermelho).
 CONSULTAS = ("observacao_clinica", "primeira_observacao", "verificar_ovulacao",
-             "diagnostico_gestacao", "confirmacao_gestacao", "segunda_confirmacao")
+             "diagnostico_gestacao", "confirmacao_gestacao", "segunda_confirmacao", "transferencia_embriao")
 SEMPRE_URGENTES = ("inseminar", "induzir")
 Categoria = Literal["todos", "tratamentos", "consultas", "urgentes"]
 
