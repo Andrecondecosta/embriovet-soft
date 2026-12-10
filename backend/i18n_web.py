@@ -2065,6 +2065,7 @@ for _k, *_txt in [
      "Nach Name oder Besitzer filtern"),
     ("mares.none", "Sem éguas.", "No mares.", "Aucune jument.", "Keine Stuten."),
     ("mares.col.state", "Estado reprodutivo", "Breeding status", "Statut reproductif", "Zuchtstatus"),
+    ("mares.next_visit", "Consulta {data}", "Visit {data}", "Consultation {data}", "Kontrolle {data}"),
     ("mares.col.type", "Tipo", "Type", "Type", "Typ"),
     ("mares.new", "Nova égua", "New mare", "Nouvelle jument", "Neue Stute"),
     ("mares.col.last", "Último registo", "Last record", "Dernier enregistrement", "Letzter Eintrag"),

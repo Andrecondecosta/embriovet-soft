@@ -173,6 +173,24 @@ def test_lista_de_todas_as_eguas(client, base):
     assert r[egua]["em_aberto"] == "estadia" and r[egua]["tipo"] == "egua" and r[egua]["ultimo_registo"] is None
 
 
+def test_lista_de_eguas_mostra_a_proxima_consulta(client, base):
+    egua = f"{PREFIXO}Prox{uuid.uuid4().hex[:6]}"
+    _nova(client, base, animal={"nome": egua})
+    eguas = lambda: {x["nome"]: x for x in client.get("/api/animais/eguas").json()}  # noqa: E731
+    animal_id = eguas()[egua]["id"]
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE trabalho_diario SET concluida = TRUE WHERE animal_id = %s AND tipo IN ('observacao_clinica', 'primeira_observacao')",
+                (animal_id,),
+            )
+        conn.commit()
+    assert eguas()[egua]["proxima_consulta"] is None
+    dia = (date.today() + timedelta(days=3)).isoformat()
+    assert client.put(f"/api/animais/{animal_id}/proxima-consulta", json={"data": dia}).status_code == 200
+    assert eguas()[egua]["proxima_consulta"] == dia
+
+
 @pytest.mark.parametrize(
     "tipo, motivo, ok",
     [

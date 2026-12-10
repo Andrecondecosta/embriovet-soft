@@ -91,7 +91,8 @@ def pesquisar_animais(
 @router.get("/animais/eguas")
 def todas_as_eguas(_user: dict = Depends(get_current_user)):
     """Todas as éguas e receptoras ativas (separador Éguas): dono, se está
-    na clínica, estado reprodutivo e data do último registo clínico."""
+    na clínica, estado reprodutivo, próxima consulta por fazer (a mais antiga,
+    em atraso incluída) e data do último registo clínico."""
     with get_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
@@ -100,18 +101,22 @@ def todas_as_eguas(_user: dict = Depends(get_current_user)):
                        (SELECT e.tipo_registo FROM estadias e
                          WHERE e.animal_id = a.id AND e.data_saida IS NULL
                          ORDER BY e.data_entrada DESC, e.id DESC LIMIT 1) AS em_aberto,
-                       (SELECT MAX(r.data_registo) FROM registo_clinico r WHERE r.animal_id = a.id) AS ultimo_registo
+                       (SELECT MAX(r.data_registo) FROM registo_clinico r WHERE r.animal_id = a.id) AS ultimo_registo,
+                       (SELECT MIN(t.data_tarefa) FROM trabalho_diario t
+                         WHERE t.animal_id = a.id AND NOT t.concluida
+                           AND t.tipo IN ('observacao_clinica', 'primeira_observacao')) AS proxima_consulta
                 FROM animais a
                 LEFT JOIN dono d ON d.id = a.dono_id
                 WHERE a.ativo = TRUE AND a.tipo IN ('egua', 'receptora')
                 ORDER BY LOWER(a.nome)
                 """
             )
-            cols = ["id", "nome", "tipo", "proprietario", "em_aberto", "ultimo_registo"]
+            cols = ["id", "nome", "tipo", "proprietario", "em_aberto", "ultimo_registo", "proxima_consulta"]
             itens = [dict(zip(cols, r)) for r in cur.fetchall()]
     repro = estado_reprodutivo([r["id"] for r in itens])
     for r in itens:
         r["ultimo_registo"] = r["ultimo_registo"].date().isoformat() if r["ultimo_registo"] else None
+        r["proxima_consulta"] = r["proxima_consulta"].isoformat() if r["proxima_consulta"] else None
         r["repro"] = repro.get(r["id"])
     return itens
 

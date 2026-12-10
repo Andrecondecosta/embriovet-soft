@@ -1,4 +1,5 @@
 import { useState } from "react";
+import dayjs from "dayjs";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Alert, Button, Card, Input, Segmented, Space, Table, Tag, Typography } from "antd";
@@ -24,6 +25,8 @@ interface Egua {
   proprietario: string | null;
   em_aberto: TipoRegisto | null;
   ultimo_registo: string | null;
+  /** A próxima consulta por fazer (pode estar em atraso). */
+  proxima_consulta: string | null;
   repro: Repro | null;
 }
 
@@ -65,6 +68,8 @@ function useEguas() {
       { value: "externas" as const, label: t("web.daily.mares.external") },
     ],
     naClinica: (e: Egua) => (e.em_aberto ? t(`web.stays.kind.${e.em_aberto}`) : null),
+    consulta: (e: Egua) => (e.proxima_consulta ? t("web.daily.mares.next_visit", { data: dataCurta(e.proxima_consulta) }) : null),
+    atrasada: (e: Egua) => !!e.proxima_consulta && dayjs(e.proxima_consulta).isBefore(dayjs(), "day"),
   };
 }
 
@@ -133,7 +138,16 @@ function EguasDesktop({ novaEgua }: { novaEgua: () => void }) {
             width: 120,
             render: (_, e) => (x.naClinica(e) ? <Tag color={e.em_aberto === "externo" ? "default" : "green"}>{x.naClinica(e)}</Tag> : null),
           },
-          { title: t("web.daily.mares.col.state"), key: "repro", render: (_, e) => <TagReprodutivo r={e.repro} /> },
+          {
+            title: t("web.daily.mares.col.state"),
+            key: "repro",
+            render: (_, e) => (
+              <Space size={4} wrap>
+                <TagReprodutivo r={e.repro} />
+                {x.consulta(e) && <Tag color={x.atrasada(e) ? "red" : "green"}>{x.consulta(e)}</Tag>}
+              </Space>
+            ),
+          },
           {
             title: t("web.daily.mares.col.last"),
             dataIndex: "ultimo_registo",
@@ -184,7 +198,7 @@ function EguasMobile({ novaEgua }: { novaEgua: () => void }) {
             <List.Item
               key={e.id}
               arrow
-              description={[e.proprietario ?? "—", x.naClinica(e), estadoRepro(e.repro)?.texto].filter(Boolean).join(" · ")}
+              description={[e.proprietario ?? "—", x.naClinica(e), estadoRepro(e.repro)?.texto, x.consulta(e)].filter(Boolean).join(" · ")}
               onClick={() => x.abrir(e)}
             >
               {e.nome}
