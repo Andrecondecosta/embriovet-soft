@@ -238,10 +238,12 @@ def _concluir_tarefas_animal_hoje(animal_id: int, utilizador: str | None = None)
     quem = (utilizador or "—")[:50]
     with get_connection() as conn:
         cur = conn.cursor()
-        cur.execute(sql + " RETURNING tipo", (quem, animal_id))
-        tipos = [r[0] for r in cur.fetchall()]
-        n = len(tipos)
-        if not {"observacao_clinica", "primeira_observacao"} & set(tipos):
+        cur.execute(sql + " RETURNING tipo, data_tarefa = CURRENT_DATE", (quem, animal_id))
+        fechadas = cur.fetchall()
+        n = len(fechadas)
+        # Uma observação em atraso que se fechou agora não era a de hoje: a
+        # próxima marcada (ex.: amanhã) fecha-se na mesma.
+        if not any(hoje and tipo in ("observacao_clinica", "primeira_observacao") for tipo, hoje in fechadas):
             cur.execute(adiantada, (quem, animal_id))
             n += cur.rowcount
         conn.commit()

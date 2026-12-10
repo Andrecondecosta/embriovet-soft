@@ -69,6 +69,20 @@ def _inseminar(cur, animal_id: int):
     return cur.fetchone()
 
 
+def _so_esta(cur, animal_id: int, dia: date, utilizador: str, manter_id: int | None = None) -> None:
+    """Marcou-se a próxima consulta: as outras consultas já marcadas para a
+    frente deixam de ser precisas (ex.: estava para amanhã, viu-se hoje e
+    marcou-se outro dia). Fica a do dia escolhido (mesmo que seja amanhã).
+    DG, tratamentos e inseminações não mexem."""
+    cur.execute(
+        """UPDATE trabalho_diario SET concluida = TRUE, cancelada = TRUE, data_conclusao = CURRENT_DATE, concluida_por = %s,
+                  observacoes_conclusao = 'Substituída pela próxima consulta marcada'
+           WHERE animal_id = %s AND NOT concluida AND data_tarefa > CURRENT_DATE AND data_tarefa <> %s
+             AND tipo IN %s AND id IS DISTINCT FROM %s""",
+        (utilizador[:50], animal_id, dia, TIPOS_CONSULTA, manter_id),
+    )
+
+
 def _observacoes(motivo: str | None) -> str:
     """O motivo guarda "Próxima consulta" ou "Próxima consulta: <obs>"."""
     return (motivo or "").partition(": ")[2] if (motivo or "").startswith("Próxima consulta") else ""
@@ -134,14 +148,17 @@ def marcar(animal_id: int, d: MarcarIn, user: dict = Depends(get_current_user)):
                     "UPDATE trabalho_diario SET data_tarefa = %s, motivo = %s, urgencia = %s, utilizador = %s WHERE id = %s",
                     (d.data, motivo, _urgencia(d.data), user["username"][:50], m[0]),
                 )
+                manter = m[0]
             else:
                 cur.execute(
                     """
                     INSERT INTO trabalho_diario (animal_id, estadia_id, data_tarefa, tipo, motivo, urgencia, criado_automaticamente, utilizador)
-                    VALUES (%s, %s, %s, 'observacao_clinica', %s, %s, FALSE, %s)
+                    VALUES (%s, %s, %s, 'observacao_clinica', %s, %s, FALSE, %s) RETURNING id
                     """,
                     (animal_id, _obter_estadia_activa(animal_id), d.data, motivo, _urgencia(d.data), user["username"][:50]),
                 )
+                manter = cur.fetchone()[0]
+            _so_esta(cur, animal_id, d.data, user["username"], manter)
             cur.execute(
                 "UPDATE animais SET falta_proxima_consulta = FALSE, consultas_terminadas_em = NULL, consultas_terminadas_por = NULL WHERE id = %s",
                 (animal_id,),
@@ -204,7 +221,7 @@ class InseminacaoIn(BaseModel):
 
 
 @router.put("/{animal_id:int}/proxima-consulta/inseminacao")
-def inseminacao_como_proxima(animal_id: int, d: InseminacaoIn, _user: dict = Depends(get_current_user)):
+def inseminacao_como_proxima(animal_id: int, d: InseminacaoIn, user: dict = Depends(get_current_user)):
     """A inseminação marcada é a próxima consulta: muda-se o dia dela (se
     for preciso) e não se marca outra consulta."""
     if d.data < date.today():
@@ -216,6 +233,7 @@ def inseminacao_como_proxima(animal_id: int, d: InseminacaoIn, _user: dict = Dep
             if not ins:
                 raise _erro(409, "web.next_visit.error.no_insemination")
             cur.execute("UPDATE trabalho_diario SET data_tarefa = %s WHERE id = %s", (d.data, ins[0]))
+            _so_esta(cur, animal_id, d.data, user["username"])
             cur.execute(
                 "UPDATE animais SET falta_proxima_consulta = FALSE, consultas_terminadas_em = NULL, consultas_terminadas_por = NULL WHERE id = %s",
                 (animal_id,),
@@ -278,6 +296,7 @@ def apos_ovulacao(animal_id: int, d: AposOvulacaoIn, user: dict = Depends(get_cu
                        VALUES (%s, %s, %s, %s, %s, %s, FALSE, %s)""",
                     (animal_id, estadia_id, dia, tipo, motivo, _urgencia(dia), user["username"][:50]),
                 )
+            _so_esta(cur, animal_id, dia, user["username"])
             # O dia escolhido é a próxima consulta: não falta marcar outra.
             cur.execute(
                 "UPDATE animais SET falta_proxima_consulta = FALSE, consultas_terminadas_em = NULL, consultas_terminadas_por = NULL WHERE id = %s",

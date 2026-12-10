@@ -608,6 +608,14 @@ def criar(animal_id: int, d: RegistoIn, user: dict = Depends(get_current_user)):
                             _tarefa(cur, animal_id, estadia_id, amanha, "Verificar ovulação — ainda sem ovulação",
                                     user["username"], tipo="verificar_ovulacao")
                         )
+                # Viu-se a ovulação: os "Verificar ovulação" marcados para a frente já não são precisos.
+                if _ovulou(dados):
+                    cur.execute(
+                        """UPDATE trabalho_diario SET concluida = TRUE, data_conclusao = CURRENT_DATE, concluida_por = %s,
+                                  observacoes_conclusao = 'Ovulação vista'
+                           WHERE animal_id = %s AND NOT concluida AND tipo = 'verificar_ovulacao' AND data_tarefa > CURRENT_DATE""",
+                        (user["username"][:50], animal_id),
+                    )
                 if t and t.inducao:
                     # Passagem de turno: quem vem a seguir vê no Trabalho
                     # diário que esta égua tem de ser inseminada (a tarefa

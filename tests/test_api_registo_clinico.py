@@ -550,3 +550,35 @@ def test_verificar_ovulacao_repete_ate_haver_ovulacao(ctx):
     )
     assert c.post(f"/api/animais/{aid}/terminar-consultas", json={"confirmacao": "TERMINAR"}).status_code == 200
     assert abertas() == []
+
+
+def test_vista_hoje_e_marcada_outra_a_de_amanha_desaparece(ctx):
+    # Estava para amanhã (1.ª observação) e havia outra em atraso: vê-se hoje,
+    # marca-se a próxima para daqui a 5 dias — a de amanhã já não aparece.
+    c, aid = ctx["c"], ctx["animal"]()
+    eid = _todas("SELECT id FROM estadias WHERE animal_id = %s", (aid,))[0][0]
+    _exec("UPDATE trabalho_diario SET data_tarefa = CURRENT_DATE - 3 WHERE animal_id = %s", (aid,))  # em atraso
+    for dias, tipo in ((1, "primeira_observacao"), (3, "observacao_clinica"), (2, "tratamento"), (1, "verificar_ovulacao")):
+        _exec(
+            """INSERT INTO trabalho_diario (animal_id, estadia_id, data_tarefa, tipo, motivo, urgencia)
+               VALUES (%s, %s, CURRENT_DATE + %s, %s, 'teste', 'observacao')""",
+            (aid, eid, dias, tipo),
+        )
+    # Com OV hoje, o "Verificar ovulação" de amanhã também deixa de ser preciso.
+    assert c.post(f"/api/animais/{aid}/registos", json=_registo(OE={"foliculos": [{"achados": ["OV"]}]})).status_code == 201
+    por_fazer = lambda: _todas(  # noqa: E731
+        "SELECT tipo, data_tarefa - CURRENT_DATE FROM trabalho_diario WHERE animal_id = %s AND NOT concluida ORDER BY data_tarefa, tipo", (aid,)
+    )
+    # A em atraso e a de amanhã fecham-se com o registo de hoje.
+    assert por_fazer() == [("tratamento", 2), ("observacao_clinica", 3)]
+    assert c.put(f"/api/animais/{aid}/proxima-consulta", json={"data": (date.today() + timedelta(days=5)).isoformat()}).status_code == 200
+    # Fica só a nova consulta (a de daqui a 3 dias passou para o dia escolhido); o tratamento fica.
+    assert por_fazer() == [("tratamento", 2), ("observacao_clinica", 5)]
+    # Marcar para amanhã: fica a de amanhã.
+    _exec(
+        """INSERT INTO trabalho_diario (animal_id, estadia_id, data_tarefa, tipo, motivo, urgencia)
+           VALUES (%s, %s, CURRENT_DATE + 1, 'primeira_observacao', 'teste', 'observacao')""",
+        (aid, eid),
+    )
+    assert c.put(f"/api/animais/{aid}/proxima-consulta", json={"data": (date.today() + timedelta(days=1)).isoformat()}).status_code == 200
+    assert por_fazer() == [("observacao_clinica", 1), ("primeira_observacao", 1), ("tratamento", 2)]
