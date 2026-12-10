@@ -1,4 +1,5 @@
 import { useState } from "react";
+import dayjs from "dayjs";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Alert, Button, Card, Flex, Spin, Tabs, Tag, Typography } from "antd";
 import { ArrowLeftOutlined } from "@ant-design/icons";
@@ -85,6 +86,15 @@ export function AnimalPage() {
           <Tag color="blue">{t("web.stays.in_clinic")}</Tag>
         ))}
       {consulta?.terminadas && <Tag>{t("web.next_visit.tag_ended")}</Tag>}
+      {/* Transferência de embrião marcada: abre a página das receptoras. */}
+      {consulta?.outras
+        .filter((o) => o.tipo === "transferencia_embriao")
+        .slice(0, 1)
+        .map((o) => (
+          <Tag key="te" color="purple" style={{ cursor: "pointer" }} onClick={() => navigate(`/animais/${animal.id}/transferencia`)}>
+            {t("web.task.transferencia_embriao")} {dayjs(o.data).format("DD/MM")}
+          </Tag>
+        ))}
       {consulta?.falta && (
         <Tag color="red" style={{ cursor: "pointer" }} onClick={() => setProxima(true)}>
           {t("web.next_visit.tag_missing")}

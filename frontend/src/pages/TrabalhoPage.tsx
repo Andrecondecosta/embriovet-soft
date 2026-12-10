@@ -289,9 +289,12 @@ function useTrabalho() {
     // se faz o registo do dia). Nos garanhões, que não têm diário, abre o resumo.
     // "Inseminar" (da indução) abre logo a inseminação dessa égua.
     // "Inseminar" pergunta, como o INS da consulta, se o sémen é fresco ou congelado.
+    // "Transferência de embrião" abre a página da transferência (as receptoras).
     abrir: (x: Tarefa) =>
       x.tipo === "inseminar"
         ? setSemen({ id: x.animal_id, aberto: true })
+        : x.tipo === "transferencia_embriao"
+        ? navigate(`/animais/${x.animal_id}/transferencia`)
         : navigate(`/animais/${x.animal_id}${x.tipo === "colheita" ? "" : "?tab=diario"}`),
     semen,
     fecharSemen: () => setSemen((s) => s && { ...s, aberto: false }),

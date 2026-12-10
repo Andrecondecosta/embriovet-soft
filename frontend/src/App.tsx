@@ -36,6 +36,7 @@ const EstadiasPage = lazy(() => import("./pages/estadias/EstadiasPage").then((m)
 const EguasPage = lazy(() => import("./pages/EguasPage").then((m) => ({ default: m.EguasPage })));
 const TrabalhoPage = lazy(() => import("./pages/TrabalhoPage").then((m) => ({ default: m.TrabalhoPage })));
 const AnimalPage = lazy(() => import("./pages/animal/AnimalPage").then((m) => ({ default: m.AnimalPage })));
+const TransferenciaEmbriao = lazy(() => import("./pages/animal/TransferenciaEmbriao").then((m) => ({ default: m.TransferenciaEmbriao })));
 const InseminacaoPage = lazy(() => import("./pages/InseminacaoPage").then((m) => ({ default: m.InseminacaoPage })));
 const ImportarPage = lazy(() => import("./pages/stock/ImportarPage").then((m) => ({ default: m.ImportarPage })));
 const SettingsPage = lazy(() => import("./pages/SettingsPage").then((m) => ({ default: m.SettingsPage })));
@@ -165,6 +166,7 @@ export function App() {
                         <Route path="/eguas" element={pagina(<EguasPage />)} />
                         <Route path="/trabalho-diario" element={pagina(<TrabalhoPage />)} />
                         <Route path="/animais/:id" element={pagina(<AnimalPage />)} />
+                        <Route path="/animais/:id/transferencia" element={pagina(<TransferenciaEmbriao />)} />
                         <Route path="/trabalho-diario/inseminacao" element={pagina(<InseminacaoPage />)} />
                         <Route path="/stock-semen/novo" element={pagina(<AddLotePage />)} />
                         <Route path="/stock-semen/importar" element={pagina(<ImportarPage />)} />

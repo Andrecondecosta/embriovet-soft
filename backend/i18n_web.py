@@ -2306,3 +2306,45 @@ for _k, *_txt in [
 ]:
     for _lang, _v in zip(("pt-PT", "en", "fr", "de"), _txt):
         WEB_TRANSLATIONS[_lang].setdefault(f"web.ovulation.{_k}", _v)
+# Transferência de embrião (dadora → receptora).
+for _k, *_txt in [
+    ("title", "Transferência de embrião — {name}", "Embryo transfer — {name}", "Transfert d’embryon — {name}", "Embryotransfer — {name}"),
+    ("embryo", "Embrião", "Embryo", "Embryon", "Embryo"),
+    ("tag", "Embrião", "Embryo", "Embryon", "Embryo"),
+    ("insemination", "Inseminação", "Insemination", "Insémination", "Besamung"),
+    ("ovulation", "Ovulação", "Ovulation", "Ovulation", "Ovulation"),
+    ("recipients", "Receptoras", "Recipients", "Receveuses", "Empfängerstuten"),
+    ("no_recipients", "Sem receptoras ativas.", "No active recipients.", "Aucune receveuse active.", "Keine aktiven Empfängerstuten."),
+    ("col.recipient", "Receptora", "Recipient", "Receveuse", "Empfängerstute"),
+    ("col.ovulation", "Ovulou", "Ovulated", "Ovulation", "Ovuliert"),
+    ("col.exam", "Último exame", "Last exam", "Dernier examen", "Letzte Untersuchung"),
+    ("days_ago", "há {n} d", "{n} d ago", "il y a {n} j", "vor {n} T"),
+    ("in_sync", "sincronizada", "in sync", "synchronisée", "synchron"),
+    ("dg_day", "Dia do diagnóstico", "Diagnosis day", "Jour du diagnostic", "Tag der Diagnose"),
+    ("choose", "Escolher", "Choose", "Choisir", "Wählen"),
+    ("chosen", "Receptora: {name} · DG {data}", "Recipient: {name} · PD {data}", "Receveuse : {name} · DG {data}", "Empfängerstute: {name} · TU {data}"),
+    ("chosen_tag", "Escolhida", "Chosen", "Choisie", "Gewählt"),
+    ("pick_hint", "Toque numa receptora para escolher o dia do diagnóstico.", "Tap a recipient to choose the diagnosis day.",
+     "Touchez une receveuse pour choisir le jour du diagnostic.", "Tippen Sie auf eine Empfängerstute, um den Diagnosetag zu wählen."),
+    ("frozen", "Embriões a congelar", "Embryos to freeze", "Embryons à congeler", "Embryonen zum Einfrieren"),
+    ("save", "Gravar transferência", "Save transfer", "Enregistrer le transfert", "Transfer speichern"),
+    ("none", "Sem embrião", "No embryo", "Pas d’embryon", "Kein Embryo"),
+    ("none_confirm", "Não houve embrião (não transferido)?", "No embryo (not transferred)?", "Pas d’embryon (non transféré) ?",
+     "Kein Embryo (nicht übertragen)?"),
+    ("saved", "Embrião transferido para {name}.", "Embryo transferred to {name}.", "Embryon transféré à {name}.", "Embryo auf {name} übertragen."),
+    ("saved_none", "Registado: sem embrião.", "Saved: no embryo.", "Enregistré : pas d’embryon.", "Gespeichert: kein Embryo."),
+    ("state.transferred", "Embrião transferido {data}", "Embryo transferred {data}", "Embryon transféré {data}", "Embryo übertragen {data}"),
+    ("state.none", "Sem embrião {data}", "No embryo {data}", "Pas d’embryon {data}", "Kein Embryo {data}"),
+    ("state.recipient", "Embrião {embriao}", "Embryo {embriao}", "Embryon {embriao}", "Embryo {embriao}"),
+    ("error.no_insemination", "A dadora não tem inseminação registada (falta o pai do embrião).",
+     "The donor has no recorded insemination (the embryo's sire is missing).",
+     "La donneuse n’a pas d’insémination enregistrée (il manque le père).", "Die Spenderstute hat keine Besamung (Vater fehlt)."),
+    ("error.choose_recipient", "Escolha a receptora.", "Choose the recipient.", "Choisissez la receveuse.", "Wählen Sie die Empfängerstute."),
+    ("error.no_embryo_with_recipients", "Sem embrião não leva receptora.", "No embryo means no recipient.",
+     "Pas d’embryon : pas de receveuse.", "Kein Embryo: keine Empfängerstute."),
+    ("error.same_recipient", "A mesma receptora duas vezes.", "The same recipient twice.", "La même receveuse deux fois.",
+     "Dieselbe Empfängerstute zweimal."),
+    ("error.not_recipient", "Só receptoras ativas.", "Only active recipients.", "Seulement des receveuses actives.", "Nur aktive Empfängerstuten."),
+]:
+    for _lang, _v in zip(("pt-PT", "en", "fr", "de"), _txt):
+        WEB_TRANSLATIONS[_lang].setdefault(f"web.embryo.{_k}", _v)

@@ -252,8 +252,11 @@ def _inseminacoes(animal_id: int, limite: int = 10) -> list[dict]:
                 SELECT i.operation_id::text, MIN(i.data_inseminacao), MIN(i.hora_inseminacao),
                        MIN(COALESCE(g.nome, i.garanhao)), BOOL_OR(COALESCE(i.fresco, FALSE)),
                        SUM(COALESCE(i.palhetas_gastas, 0)), MIN(i.utilizador), MIN(COALESCE(i.resultado, 'pendente')), MIN(i.id),
-                       MIN(NULLIF(TRIM(i.observacoes), '')), MIN(i.data_resultado)
+                       MIN(NULLIF(TRIM(i.observacoes), '')), MIN(i.data_resultado),
+                       MIN(m.nome)
                 FROM inseminacoes i LEFT JOIN animais g ON g.id = i.animal_id_garanhao
+                LEFT JOIN transferencias_embriao te ON te.id = i.transferencia_id
+                LEFT JOIN animais m ON m.id = te.dadora_id
                 WHERE i.animal_id_egua = %s AND i.operation_id IS NOT NULL
                 GROUP BY i.operation_id
                 ORDER BY MIN(i.data_inseminacao) DESC LIMIT %s
@@ -282,7 +285,7 @@ def _inseminacoes(animal_id: int, limite: int = 10) -> list[dict]:
                     "local": f"{cont} · C{can} · A{andar}" if cont else None,
                 })
     out = []
-    for op, dia, hora, garanhao, fresco, palhetas, utilizador, resultado, iid, obs, data_res in rows:
+    for op, dia, hora, garanhao, fresco, palhetas, utilizador, resultado, iid, obs, data_res, mae in rows:
         quando = f"{dia.isoformat()}T{hora.strftime('%H:%M:%S') if hora else '00:00:00'}"
         out.append({
             "id": iid, "data_registo": quando, "dados": {}, "prioritario": False, "utilizador": utilizador, "antigo": False,
@@ -290,6 +293,8 @@ def _inseminacoes(animal_id: int, limite: int = 10) -> list[dict]:
                 "ref": op, "garanhao": garanhao, "fresco": bool(fresco), "palhetas": int(palhetas or 0),
                 "resultado": resultado, "data_resultado": data_res.isoformat() if data_res else None,
                 "observacoes": obs, "lotes": lotes.get(op, []),
+                # Receptora: embrião transferido (a mãe; o pai é o garanhão).
+                "embriao_mae": mae,
             },
         })
     return out

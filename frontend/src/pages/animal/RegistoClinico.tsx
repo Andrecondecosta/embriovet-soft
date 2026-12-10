@@ -117,6 +117,8 @@ interface Historico {
     data_resultado: string | null;
     observacoes: string | null;
     lotes: { lote: number; palhetas: number; producao: string | null; dono: string | null; local: string | null }[];
+    /** Receptora: embrião transferido desta mãe (o pai é o garanhão). */
+    embriao_mae?: string | null;
   };
 }
 
@@ -125,10 +127,12 @@ function useTextoInseminacao() {
   const t = useT();
   return (i: NonNullable<Historico["inseminacao"]>) =>
     [
-      i.garanhao ?? "—",
-      i.fresco ? t("web.insem.fresh.label") : `${t("web.insem.kind.frozen")} ${t("web.billing.straws", { count: i.palhetas })}`,
+      i.embriao_mae ? `${i.embriao_mae} × ${i.garanhao ?? "—"}` : i.garanhao ?? "—",
+      !i.embriao_mae && (i.fresco ? t("web.insem.fresh.label") : `${t("web.insem.kind.frozen")} ${t("web.billing.straws", { count: i.palhetas })}`),
       t(`web.animal.result.${i.resultado}`),
-    ].join(" · ");
+    ]
+      .filter(Boolean)
+      .join(" · ");
 }
 const chaveHistorico = (h: Historico) => `${h.inseminacao ? "i" : h.antigo ? "a" : "n"}${h.id}`;
 interface Resposta {
@@ -161,7 +165,7 @@ const precisaTamanho = (f: Foliculo) => f.tamanho == null && !f.achados.length;
 const mm = (n: number | null) => (n == null ? "—" : n <= 9 ? "<10" : n >= 61 ? ">60" : String(n));
 
 /** Resumo curto de cada parte (tabela, desenho). */
-function useResumo() {
+export function useResumo() {
   const t = useT();
   const cervix = (g: number) => t(`web.registo.cervix.${g}`);
   const tx = (x?: Tratamento) => {
@@ -873,7 +877,7 @@ function useResumoLinha() {
   const textoIns = useTextoInseminacao();
   return (h: Historico) =>
     h.inseminacao
-      ? `${t("web.task.inseminar")}: ${textoIns(h.inseminacao)}`
+      ? `${t(h.inseminacao.embriao_mae ? "web.embryo.tag" : "web.task.inseminar")}: ${textoIns(h.inseminacao)}`
       : h.antigo
       ? h.texto || "—"
       : (["OE", "OD", "UT", "CER", "TX", "OVU", "DG"] as Ficha[])
@@ -1080,7 +1084,7 @@ export function RegistoClinico({ animal, onConsulta }: { animal: Animal; onConsu
       render: (_: unknown, h: Historico) =>
         h.inseminacao ? (
           <>
-            <Tag color="magenta">{t("web.task.inseminar")}</Tag>
+            <Tag color="magenta">{t(h.inseminacao.embriao_mae ? "web.embryo.tag" : "web.task.inseminar")}</Tag>
             {textoIns(h.inseminacao)}
           </>
         ) : h.antigo ? (

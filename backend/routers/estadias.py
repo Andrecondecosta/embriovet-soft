@@ -146,7 +146,9 @@ def estado_reprodutivo(animal_ids: list[int]) -> dict[int, dict]:
                 """
                 SELECT DISTINCT ON (i.animal_id_egua)
                        i.animal_id_egua, i.data_inseminacao, COALESCE(i.resultado, 'pendente'),
-                       d.etapa, d.resultado, d.data_exame
+                       d.etapa, d.resultado, d.data_exame, i.operation_id::text,
+                       (SELECT m.nome || ' × ' || t.garanhao FROM transferencias_embriao t JOIN animais m ON m.id = t.dadora_id
+                         WHERE t.id = i.transferencia_id)
                 FROM inseminacoes i
                 LEFT JOIN LATERAL (
                     SELECT etapa, resultado, data_exame FROM diagnosticos_gestacao g
@@ -157,13 +159,24 @@ def estado_reprodutivo(animal_ids: list[int]) -> dict[int, dict]:
                 """,
                 (animal_ids,),
             )
+            linhas = cur.fetchall()
+            # Dadoras: a transferência de embrião da última inseminação (feita ou sem embrião).
+            cur.execute(
+                """SELECT operation_id_dadora::text, MAX(data_transferencia), BOOL_OR(transferido), MAX(embrioes_congelados)
+                   FROM transferencias_embriao WHERE operation_id_dadora::text = ANY(%s) GROUP BY operation_id_dadora""",
+                ([r[6] for r in linhas if r[6]],),
+            )
+            transf = {op: {"data": dia.isoformat(), "transferido": feito, "congelados": cong} for op, dia, feito, cong in cur.fetchall()}
             return {
                 r[0]: {
                     "data_inseminacao": r[1].isoformat() if r[1] else None,
                     "resultado": r[2],
                     "ultimo_dg": {"etapa": r[3], "resultado": r[4], "data": r[5].isoformat()} if r[3] else None,
+                    # Receptora: o embrião (mãe × pai) em vez do sémen.
+                    "embriao": r[7],
+                    "transferencia": transf.get(r[6]),
                 }
-                for r in cur.fetchall()
+                for r in linhas
             }
 
 
