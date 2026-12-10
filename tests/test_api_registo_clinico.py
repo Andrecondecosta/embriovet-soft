@@ -582,3 +582,16 @@ def test_vista_hoje_e_marcada_outra_a_de_amanha_desaparece(ctx):
     )
     assert c.put(f"/api/animais/{aid}/proxima-consulta", json={"data": (date.today() + timedelta(days=1)).isoformat()}).status_code == 200
     assert por_fazer() == [("observacao_clinica", 1), ("primeira_observacao", 1), ("tratamento", 2)]
+
+
+def test_tratamento_sistemico_com_o_que_se_usa(ctx):
+    c, aid = ctx["c"], ctx["animal"]()
+    nome = f"{P}Penicilina IM"
+    r = c.post(f"/api/animais/{aid}/registos", json=_registo(TX={"sistemico": f"  {nome}  ", "marcar": {"dias": "1"}}))
+    assert r.status_code == 201, r.text
+    g = c.get(f"/api/animais/{aid}/registos").json()
+    assert g["historico"][0]["dados"]["TX"]["sistemico"] == nome
+    # Fica na lista para a próxima vez, e a próxima toma diz o que é.
+    assert nome in g["sistemicos"]
+    motivo = _todas("SELECT motivo FROM trabalho_diario WHERE animal_id = %s AND tipo = 'tratamento' AND NOT concluida", (aid,))[0][0]
+    assert motivo == f"Tratamento: Sistémico {nome}"

@@ -142,7 +142,14 @@ class Tratamento(BaseModel):
     zaragatoa: bool = False
     lavagem: int = Field(default=0, ge=0, le=4)
     inducao: Inducao | None = None
+    # Tratamento sistémico: o que se usa (texto; fica na lista para a próxima vez).
+    sistemico: str | None = Field(default=None, max_length=200)
     marcar: Marcar | None = None
+
+    @field_validator("sistemico", mode="before")
+    @classmethod
+    def _limpar_sistemico(cls, v):
+        return _texto(v)
 
 
 SimNao = Literal["sim", "nao", "nao_avaliado"]
@@ -189,6 +196,7 @@ def resumo_tx(t: Tratamento) -> str:
         t.zaragatoa and "Zaragatoa",
         t.lavagem and f"Lavagem {t.lavagem}×",
         t.inducao and f"Indução {t.inducao.produto + ' ' if t.inducao.produto else ''}{t.inducao.data:%d/%m %H:%M}",
+        t.sistemico and f"Sistémico {t.sistemico}",
     ]
     return " · ".join(p for p in partes if p)
 
@@ -398,6 +406,7 @@ def listar(animal_id: int, todos: bool = False, _user: dict = Depends(get_curren
         "tratamentos_anteriores": tratamentos,
         "antibioticos": [*ANTIBIOTICOS, *(v for c, v in extra if c == "antibiotico" and v not in ANTIBIOTICOS)],
         "infusoes": [v for c, v in extra if c == "infusao"],
+        "sistemicos": [v for c, v in extra if c == "sistemico"],
     }
 
 
@@ -430,10 +439,11 @@ def _pede(animal_id: int) -> dict:
 # ── Gravar ────────────────────────────────────────────────────────────────
 
 def _guardar_opcoes(cur, t: Tratamento | None):
-    """"Outro" antibiótico / outras infusões ficam na lista para a próxima vez."""
-    if not t or not t.infusao:
+    """"Outro" antibiótico / outras infusões / o sistémico ficam na lista para a próxima vez."""
+    if not t:
         return
-    for categoria, v in (("antibiotico", t.infusao.abOutro), ("infusao", t.infusao.outro)):
+    inf = t.infusao
+    for categoria, v in (("antibiotico", inf and inf.abOutro), ("infusao", inf and inf.outro), ("sistemico", t.sistemico)):
         if v:
             cur.execute(
                 """

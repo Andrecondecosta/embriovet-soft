@@ -83,6 +83,8 @@ interface Tratamento {
   zaragatoa?: boolean;
   lavagem?: number;
   inducao?: { data: string; produto?: string } | null;
+  /** Tratamento sistémico: o que se usa. */
+  sistemico?: string | null;
   marcar?: { dias: string; data?: string | null } | null;
 }
 interface Dados {
@@ -189,6 +191,7 @@ interface Resposta {
   tratamentos_anteriores: { data_registo: string; texto: string }[];
   antibioticos: string[];
   infusoes: string[];
+  sistemicos?: string[];
 }
 interface Novo {
   id?: number; // a corrigir um registo existente
@@ -224,6 +227,7 @@ export function useResumo() {
       x.lavagem && `${t("web.registo.tx.lavagem")} ${x.lavagem}×`,
       x.inducao &&
         `${t("web.registo.tx.inducao")} ${x.inducao.produto ? `${x.inducao.produto} ` : ""}${dayjs(x.inducao.data).format("DD/MM HH:mm")}`,
+      x.sistemico && `${t("web.registo.tx.sistemico")} ${x.sistemico}`,
     ]
       .filter(Boolean)
       .join(" · ");
@@ -613,7 +617,9 @@ function FichaTX({ r, atual, onGuardar }: { r: Resposta; atual?: Tratamento; onG
       )}
     </div>
   );
-  const vazio = !x.ocitocina && !x.pg && !x.p4 && !x.infusao && !x.zaragatoa && !x.lavagem && !x.inducao;
+  // Sistémico ligado = texto (mesmo vazio enquanto se escreve); desligado = null.
+  const sistemico = (x.sistemico ?? "").trim();
+  const vazio = !x.ocitocina && !x.pg && !x.p4 && !x.infusao && !x.zaragatoa && !x.lavagem && !x.inducao && !sistemico;
 
   return (
     <>
@@ -713,6 +719,22 @@ function FichaTX({ r, atual, onGuardar }: { r: Resposta; atual?: Tratamento; onG
         ),
       )}
 
+      {linha(
+        t("web.registo.tx.sistemico"),
+        x.sistemico != null,
+        () => setX({ ...x, sistemico: x.sistemico != null ? null : "" }),
+        <>
+          {(r.sistemicos ?? []).length > 0 && (
+            <Escolha
+              opcoes={(r.sistemicos ?? []).map((a) => ({ label: a, value: a }))}
+              valor={x.sistemico ?? undefined}
+              onChange={(v) => setX({ ...x, sistemico: v })}
+            />
+          )}
+          <Texto placeholder={t("web.registo.systemic_ph")} valor={x.sistemico ?? undefined} onChange={(v) => setX({ ...x, sistemico: v })} />
+        </>,
+      )}
+
       <div style={{ padding: "12px 0 4px" }}>
         <Marca ativo={!!x.marcar} onChange={(on) => setX({ ...x, marcar: on ? { dias: "1" } : null })}>
           <b>{t("web.registo.mark_tx")}</b>
@@ -745,7 +767,7 @@ function FichaTX({ r, atual, onGuardar }: { r: Resposta; atual?: Tratamento; onG
       </div>
 
       {!vazio && <Ajuda>{resumo({ TX: x }, "TX")}</Ajuda>}
-      <Guardar onClick={() => onGuardar(vazio ? undefined : x)}>{t("web.registo.save_tx")}</Guardar>
+      <Guardar onClick={() => onGuardar(vazio ? undefined : { ...x, sistemico: sistemico || null })}>{t("web.registo.save_tx")}</Guardar>
     </>
   );
 }
