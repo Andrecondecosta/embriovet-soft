@@ -524,3 +524,29 @@ def test_depois_da_ovulacao_diagnostico_transferencia_ou_sem_efeito(ctx):
     # A lista das éguas mostra a próxima consulta (o dia escolhido conta).
     eguas = {x["id"]: x for x in c.get("/api/animais/eguas").json()}
     assert eguas[aid]["proxima_consulta"] is not None
+
+
+def test_verificar_ovulacao_repete_ate_haver_ovulacao(ctx):
+    c, aid = ctx["c"], ctx["animal"](tarefa="verificar_ovulacao")
+    amanha = date.today() + timedelta(days=1)
+    abertas = lambda: _todas(  # noqa: E731
+        "SELECT data_tarefa FROM trabalho_diario WHERE animal_id = %s AND tipo = 'verificar_ovulacao' AND NOT concluida",
+        (aid,),
+    )
+    # Ovários vistos mas sem OV: fecha a de hoje e volta amanhã (só uma).
+    sem_ov = _registo(OD={"foliculos": [{"tamanho": 35, "achados": []}]})
+    r = c.post(f"/api/animais/{aid}/registos", json=sem_ov)
+    assert r.status_code == 201 and r.json()["tarefas_criadas"] == 1
+    assert abertas() == [(amanha,)]
+    # Com OV: já não volta (a de amanhã fica, a ovulação decide o resto).
+    _exec("UPDATE trabalho_diario SET data_tarefa = CURRENT_DATE WHERE animal_id = %s AND tipo = 'verificar_ovulacao' AND NOT concluida", (aid,))
+    r = c.post(f"/api/animais/{aid}/registos", json=_registo(OE={"foliculos": [{"achados": ["OV"]}]}))
+    assert r.status_code == 201 and abertas() == []
+    # Terminar as consultas também pára o "Verificar ovulação".
+    _exec(
+        """INSERT INTO trabalho_diario (animal_id, estadia_id, data_tarefa, tipo, motivo)
+           SELECT %s, id, %s, 'verificar_ovulacao', 'x' FROM estadias WHERE animal_id = %s""",
+        (aid, amanha, aid),
+    )
+    assert c.post(f"/api/animais/{aid}/terminar-consultas", json={"confirmacao": "TERMINAR"}).status_code == 200
+    assert abertas() == []

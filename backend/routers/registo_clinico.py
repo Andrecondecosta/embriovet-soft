@@ -363,6 +363,12 @@ def listar(animal_id: int, todos: bool = False, _user: dict = Depends(get_curren
     }
 
 
+def _ovulou(dados) -> bool:
+    """Houve ovulação neste exame: OV num folículo (ou o antigo OVU "sim")."""
+    ovarios = (o for o in (dados.OE, dados.OD) if o)
+    return any("OV" in f.achados for o in ovarios for f in o.foliculos) or bool(dados.OVU and dados.OVU.ovulacao == "sim")
+
+
 def _pede(animal_id: int) -> dict:
     """O que o registo de hoje tem de dizer, pelas tarefas por fazer hoje:
     a ovulação (tarefa D+1) e/ou o diagnóstico de gestação. Assim "não
@@ -549,6 +555,21 @@ def criar(animal_id: int, d: RegistoIn, user: dict = Depends(get_current_user)):
                     motivo = f"Tratamento: {resumo_tx(t.model_copy(update={'inducao': None}))}"
                     dia = t.marcar.data if t.marcar.dias == "agenda" else d.data_registo.date() + timedelta(days=int(t.marcar.dias))
                     criadas.append(_tarefa(cur, animal_id, estadia_id, dia, motivo, user["username"]))
+                # Verificar ovulação por fazer e ainda sem ovulação: volta a
+                # verificar amanhã, até se marcar OV (é a ovulação que abre
+                # o passo seguinte — diagnóstico, transferência ou sem efeito).
+                if pede["ovulacao"] and not _ovulou(dados):
+                    amanha = date.today() + timedelta(days=1)
+                    cur.execute(
+                        """SELECT 1 FROM trabalho_diario WHERE animal_id = %s AND NOT concluida
+                           AND tipo = 'verificar_ovulacao' AND data_tarefa >= %s""",
+                        (animal_id, amanha),
+                    )
+                    if not cur.fetchone():
+                        criadas.append(
+                            _tarefa(cur, animal_id, estadia_id, amanha, "Verificar ovulação — ainda sem ovulação",
+                                    user["username"], tipo="verificar_ovulacao")
+                        )
                 if t and t.inducao:
                     # Passagem de turno: quem vem a seguir vê no Trabalho
                     # diário que esta égua tem de ser inseminada (a tarefa

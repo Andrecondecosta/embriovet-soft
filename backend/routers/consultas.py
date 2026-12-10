@@ -168,7 +168,8 @@ def terminar(animal_id: int, d: TerminarIn, user: dict = Depends(require_nivel("
                     observacoes_conclusao = 'Consultas terminadas'
                 WHERE animal_id = %s AND concluida = FALSE AND tipo IN %s
                 """,
-                (user["username"][:50], animal_id, TIPOS_CONSULTA),
+                # Terminar também pára o "Verificar ovulação" (que se repete até haver OV).
+                (user["username"][:50], animal_id, TIPOS_CONSULTA + ("verificar_ovulacao",)),
             )
             fechadas = cur.rowcount
             cur.execute(
