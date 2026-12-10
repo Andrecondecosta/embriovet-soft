@@ -120,7 +120,16 @@ interface Historico {
     /** Receptora: embrião transferido desta mãe (o pai é o garanhão). */
     embriao_mae?: string | null;
   };
+  /** Dadora: transferência de embrião (para que receptora, ou sem embrião). */
+  transferencia?: {
+    garanhao: string | null;
+    transferido: boolean;
+    congelados: number;
+    receptoras: { nome: string; data_diagnostico: string | null; resultado: string | null }[];
+  };
 }
+/** Inseminação ou transferência: linhas só de leitura no historial. */
+const soLeitura = (h: Historico) => !!(h.inseminacao || h.transferencia);
 
 /** "Rubi Real · Sémen fresco · Pendente" / "… · Congelado 2 palhetas · …". */
 function useTextoInseminacao() {
@@ -134,7 +143,24 @@ function useTextoInseminacao() {
       .filter(Boolean)
       .join(" · ");
 }
-const chaveHistorico = (h: Historico) => `${h.inseminacao ? "i" : h.antigo ? "a" : "n"}${h.id}`;
+const chaveHistorico = (h: Historico) => `${h.inseminacao ? "i" : h.transferencia ? "t" : h.antigo ? "a" : "n"}${h.id}`;
+
+/** "Bela de Évora (DG 16/12 · Pendente) · 2 congelados" / "Sem embrião". */
+function useTextoTransferencia() {
+  const t = useT();
+  return (x: NonNullable<Historico["transferencia"]>) =>
+    [
+      x.transferido
+        ? x.receptoras
+            .map((r) => `→ ${r.nome} (${[r.data_diagnostico && `DG ${dayjs(r.data_diagnostico).format("DD/MM")}`, r.resultado && t(`web.animal.result.${r.resultado}`)].filter(Boolean).join(" · ")})`)
+            .join(", ")
+        : t("web.embryo.none"),
+      x.garanhao && `${t("label.garanhao")} ${x.garanhao}`,
+      x.congelados > 0 && t("web.embryo.n_frozen", { n: x.congelados }),
+    ]
+      .filter(Boolean)
+      .join(" · ");
+}
 interface Resposta {
   cliente: string | null;
   local: string | null;
@@ -761,6 +787,20 @@ function useLinhasDetalhe() {
   const t = useT();
   const resumo = useResumo();
   return (h: Historico): [string, ReactNode][] => {
+    if (h.transferencia) {
+      const x = h.transferencia;
+      const linhas: [string, ReactNode][] = [[t("label.garanhao"), x.garanhao ?? "—"]];
+      if (!x.transferido) linhas.push([t("web.embryo.embryo"), t("web.embryo.none")]);
+      for (const r of x.receptoras)
+        linhas.push([
+          t("web.embryo.col.recipient"),
+          [r.nome, r.data_diagnostico && `DG ${dayjs(r.data_diagnostico).format("DD/MM/YYYY")}`, r.resultado && t(`web.animal.result.${r.resultado}`)]
+            .filter(Boolean)
+            .join(" · "),
+        ]);
+      if (x.congelados > 0) linhas.push([t("web.embryo.frozen"), String(x.congelados)]);
+      return linhas;
+    }
     if (h.inseminacao) {
       const i = h.inseminacao;
       const linhas: [string, ReactNode][] = [
@@ -875,8 +915,11 @@ function useResumoLinha() {
   const t = useT();
   const resumo = useResumo();
   const textoIns = useTextoInseminacao();
+  const textoTr = useTextoTransferencia();
   return (h: Historico) =>
-    h.inseminacao
+    h.transferencia
+      ? `${t("web.task.transferencia_embriao")}: ${textoTr(h.transferencia)}`
+      : h.inseminacao
       ? `${t(h.inseminacao.embriao_mae ? "web.embryo.tag" : "web.task.inseminar")}: ${textoIns(h.inseminacao)}`
       : h.antigo
       ? h.texto || "—"
@@ -902,6 +945,7 @@ export function RegistoClinico({ animal, onConsulta }: { animal: Animal; onConsu
   const resumo = useResumo();
   const resumoLinha = useResumoLinha();
   const textoInseminacao = useTextoInseminacao();
+  const textoTr = useTextoTransferencia();
   // "Ver todos": o historial inteiro em vez dos últimos.
   const [todos, setTodos] = useState(false);
   const q = useQuery({
@@ -1060,7 +1104,7 @@ export function RegistoClinico({ animal, onConsulta }: { animal: Animal; onConsu
             {detalhe && (
               <>
                 <Detalhe h={detalhe} />
-                {!detalhe.antigo && !detalhe.inseminacao && (
+                {!detalhe.antigo && !soLeitura(detalhe) && (
                   <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
                     <MButton style={{ flex: 1 }} color="danger" fill="outline" onClick={() => perguntarApagar(detalhe)}>
                       {t("btn.delete")}
@@ -1080,9 +1124,14 @@ export function RegistoClinico({ animal, onConsulta }: { animal: Animal; onConsu
     const coluna = (f: Ficha) => ({
       title: f,
       key: f,
-      onCell: (h: Historico) => (h.inseminacao ? { colSpan: f === "OE" ? 7 : 0 } : h.antigo ? { colSpan: f === "OE" ? 6 : 0 } : {}),
+      onCell: (h: Historico) => (soLeitura(h) ? { colSpan: f === "OE" ? 7 : 0 } : h.antigo ? { colSpan: f === "OE" ? 6 : 0 } : {}),
       render: (_: unknown, h: Historico) =>
-        h.inseminacao ? (
+        h.transferencia ? (
+          <>
+            <Tag color="purple">{t("web.task.transferencia_embriao")}</Tag>
+            {textoTr(h.transferencia)}
+          </>
+        ) : h.inseminacao ? (
           <>
             <Tag color="magenta">{t(h.inseminacao.embriao_mae ? "web.embryo.tag" : "web.task.inseminar")}</Tag>
             {textoIns(h.inseminacao)}
@@ -1155,7 +1204,7 @@ export function RegistoClinico({ animal, onConsulta }: { animal: Animal; onConsu
           title={t("web.registo.detail")}
           width={560}
           footer={
-            detalhe && !detalhe.antigo && !detalhe.inseminacao ? (
+            detalhe && !detalhe.antigo && !soLeitura(detalhe) ? (
               <Space>
                 <Button danger onClick={() => perguntarApagar(detalhe)}>
                   {t("btn.delete")}
@@ -1248,7 +1297,7 @@ export function RegistoClinico({ animal, onConsulta }: { animal: Animal; onConsu
       <FichaDG atual={dados.DG} onGuardar={(v) => guardarParte("DG", v)} />
     ) : null;
   // Ao corrigir, o "último registo" de referência é o anterior a este.
-  const exames = r.historico.filter((h) => !h.inseminacao);
+  const exames = r.historico.filter((h) => !soLeitura(h));
   const referencia = novo.id ? exames.find((h) => h.antigo || h.id !== novo.id) : exames[0];
   const titulo = novo.id ? t("web.registo.editing") : t("web.registo.new_button");
   // [rótulo, ação, já preenchido, obrigatório hoje (tarefa D+1 / DG por fazer)]

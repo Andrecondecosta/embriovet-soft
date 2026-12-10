@@ -300,6 +300,39 @@ def _inseminacoes(animal_id: int, limite: int = 10) -> list[dict]:
     return out
 
 
+def _transferencias(animal_id: int, limite: int = 10) -> list[dict]:
+    """Transferências de embrião da dadora (uma por lavado): para que
+    receptora foi cada embrião (dia do DG e resultado), ou sem embrião, e os
+    congelados — no Diário clínico entre os exames (só leitura)."""
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT MIN(t.id), MIN(t.criado_em), MIN(t.utilizador), MIN(t.garanhao), BOOL_OR(t.transferido),
+                       SUM(t.embrioes_congelados),
+                       COALESCE(JSON_AGG(JSON_BUILD_OBJECT(
+                           'nome', r.nome, 'data_diagnostico', t.data_diagnostico,
+                           'resultado', (SELECT MIN(COALESCE(i.resultado, 'pendente')) FROM inseminacoes i
+                                          WHERE i.operation_id = t.operation_id_receptora)
+                       ) ORDER BY t.id) FILTER (WHERE t.receptora_id IS NOT NULL), '[]')
+                FROM transferencias_embriao t LEFT JOIN animais r ON r.id = t.receptora_id
+                WHERE t.dadora_id = %s
+                GROUP BY t.operation_id_dadora, t.data_transferencia
+                ORDER BY MIN(t.criado_em) DESC LIMIT %s
+                """,
+                (animal_id, limite),
+            )
+            rows = cur.fetchall()
+    return [
+        {
+            "id": tid, "data_registo": quando.replace(tzinfo=None).isoformat(timespec="seconds"), "dados": {}, "prioritario": False,
+            "utilizador": utilizador, "antigo": False,
+            "transferencia": {"garanhao": garanhao, "transferido": feito, "congelados": int(congelados or 0), "receptoras": receptoras},
+        }
+        for tid, quando, utilizador, garanhao, feito, congelados, receptoras in rows
+    ]
+
+
 def _antigos(animal_id: int, limite: int = 10) -> list[dict]:
     """Registos do diário antigo, convertidos para o mesmo formato (só leitura)."""
     with get_connection() as conn:
@@ -346,7 +379,7 @@ def listar(animal_id: int, todos: bool = False, _user: dict = Depends(get_curren
     n = 5000 if todos else 10
     # As inseminações entram na mesma cronologia que os exames.
     historico = sorted(
-        _novos(animal_id, n) + _antigos(animal_id, n) + _inseminacoes(animal_id, n), key=lambda r: r["data_registo"] or "", reverse=True
+        _novos(animal_id, n) + _antigos(animal_id, n) + _inseminacoes(animal_id, n) + _transferencias(animal_id, n), key=lambda r: r["data_registo"] or "", reverse=True
     )[:n]
     tratamentos = [
         {"data_registo": r["data_registo"], "texto": resumo_tx(Tratamento(**r["dados"]["TX"]))}

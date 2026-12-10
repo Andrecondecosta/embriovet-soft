@@ -111,6 +111,10 @@ def test_transferir_embriao_para_a_receptora(ctx):
     # No diário clínico da receptora aparece como embrião (a mãe).
     hist = c.get(f"/api/animais/{rec[0]}/registos").json()["historico"]
     assert hist[0]["inseminacao"]["embriao_mae"] == ctx["nome_m"]
+    # No da dadora aparece a transferência: para que receptora, o DG e os congelados.
+    tr = next(h["transferencia"] for h in c.get(f"/api/animais/{mae}/registos").json()["historico"] if h.get("transferencia"))
+    assert tr["transferido"] is True and tr["congelados"] == 2
+    assert tr["receptoras"][0]["data_diagnostico"] == dia_dg.isoformat() and tr["receptoras"][0]["resultado"] == "pendente"
 
 
 def test_sem_embriao(ctx):
@@ -119,4 +123,6 @@ def test_sem_embriao(ctx):
     assert c.post(url, json={"transferido": False, "embrioes": [{"receptora_id": ctx["rec"][0], "data_diagnostico": "2099-01-01"}]}).status_code == 422
     assert c.post(url, json={"transferido": False}).status_code == 200
     assert estado_reprodutivo([mae])[mae]["transferencia"]["transferido"] is False
+    tr = next(h["transferencia"] for h in c.get(f"/api/animais/{mae}/registos").json()["historico"] if h.get("transferencia"))
+    assert tr["transferido"] is False and tr["receptoras"] == []
     assert _um("SELECT COUNT(*) FROM inseminacoes WHERE transferencia_id IS NOT NULL AND animal_id_egua = ANY(%s)", (ctx["rec"],))[0] == 0

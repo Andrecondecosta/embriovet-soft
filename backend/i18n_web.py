@@ -2348,3 +2348,5 @@ for _k, *_txt in [
 ]:
     for _lang, _v in zip(("pt-PT", "en", "fr", "de"), _txt):
         WEB_TRANSLATIONS[_lang].setdefault(f"web.embryo.{_k}", _v)
+for _lang, _v in zip(("pt-PT", "en", "fr", "de"), ("{n} congelados", "{n} frozen", "{n} congelés", "{n} eingefroren")):
+    WEB_TRANSLATIONS[_lang].setdefault("web.embryo.n_frozen", _v)
