@@ -30,6 +30,15 @@ interface Egua {
   repro: Repro | null;
 }
 
+const fechada = (e: Egua) => (e.em_aberto ? 0 : 1);
+
+/** Ordenar por uma coluna sem tirar as fechadas do fim (o antd inverte o
+ * resultado na ordem descendente, por isso a separação inverte-se também). */
+const comFechadasNoFim =
+  (cmp: (a: Egua, b: Egua) => number) =>
+  (a: Egua, b: Egua, ordem?: "ascend" | "descend" | null) =>
+    (fechada(a) - fechada(b)) * (ordem === "descend" ? -1 : 1) || cmp(a, b);
+
 function useEguas() {
   const t = useT();
   const navigate = useNavigate();
@@ -39,13 +48,14 @@ function useEguas() {
   const [tipo, setTipo] = useState<"todos" | "egua" | "receptora">("todos");
   const [situacao, setSituacao] = useState<"todas" | "aqui" | "externas">("todas");
   const procura = texto.trim().toLowerCase();
+  // As que estão fechadas (sem estadia nem externa em aberto) ficam sempre no fim.
   const lista = (q.data ?? []).filter(
     (e) =>
       (tipo === "todos" || e.tipo === tipo) &&
       (situacao === "todas" ||
         (situacao === "externas" ? e.em_aberto === "externo" : !!e.em_aberto && e.em_aberto !== "externo")) &&
       (!procura || e.nome.toLowerCase().includes(procura) || (e.proprietario ?? "").toLowerCase().includes(procura)),
-  );
+  ).sort((a, b) => fechada(a) - fechada(b));
   return {
     t,
     q,
@@ -122,13 +132,13 @@ function EguasDesktop({ novaEgua }: { novaEgua: () => void }) {
           {
             title: t("web.dashboard.mare"),
             dataIndex: "nome",
-            sorter: (a, b) => a.nome.localeCompare(b.nome),
+            sorter: comFechadasNoFim((a, b) => a.nome.localeCompare(b.nome)),
             render: (v: string) => <Typography.Text strong>{v}</Typography.Text>,
           },
           {
             title: t("web.dashboard.owner"),
             dataIndex: "proprietario",
-            sorter: (a, b) => (a.proprietario ?? "").localeCompare(b.proprietario ?? ""),
+            sorter: comFechadasNoFim((a, b) => (a.proprietario ?? "").localeCompare(b.proprietario ?? "")),
             render: (v: string | null) => v ?? "—",
           },
           { title: t("web.daily.mares.col.type"), dataIndex: "tipo", width: 110, render: (v: string) => t(`web.stays.animal.${v}`) },
@@ -152,7 +162,7 @@ function EguasDesktop({ novaEgua }: { novaEgua: () => void }) {
             title: t("web.daily.mares.col.last"),
             dataIndex: "ultimo_registo",
             width: 130,
-            sorter: (a, b) => (a.ultimo_registo ?? "").localeCompare(b.ultimo_registo ?? ""),
+            sorter: comFechadasNoFim((a, b) => (a.ultimo_registo ?? "").localeCompare(b.ultimo_registo ?? "")),
             render: (v: string | null) => (v ? dataCurta(v) : "—"),
           },
         ]}
