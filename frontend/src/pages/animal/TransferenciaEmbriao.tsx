@@ -32,6 +32,7 @@ import { DataCampo, SeletorPesquisa } from "../../components/mobile";
 import { FORMATO_DATA } from "../../components/datas";
 import { TagReprodutivo, useEstadoReprodutivo, type Repro } from "../../components/EstadoReprodutivo";
 import { useOpcoes } from "../stock/api";
+import { ESTAGIOS, type Estagio } from "../embrioes/api";
 import { useResumo } from "./RegistoClinico";
 import { ProximaConsulta } from "./ProximaConsulta";
 
@@ -60,13 +61,17 @@ interface Escolha {
   receptora: Receptora;
   data: string;
   dono_id: number | null;
+  estagio: Estagio | null;
+  grau: number | null;
 }
-/** Um embrião a congelar: de quem é e onde fica no contentor. */
+/** Um embrião a congelar: de quem é, onde fica no contentor, estágio e grau. */
 interface Congelado {
   dono_id: number | null;
   contentor_id: number | null;
   canister: number | null;
   andar: 1 | 2;
+  estagio: Estagio | null;
+  grau: number | null;
 }
 
 const FMT = "YYYY-MM-DD";
@@ -104,6 +109,8 @@ export function TransferenciaEmbriao() {
   const [aEscolher, setAEscolher] = useState<Receptora | null>(null);
   const [dataDg, setDataDg] = useState<string | null>(null);
   const [donoEmbriao, setDonoEmbriao] = useState<number | null>(null);
+  const [estagio, setEstagio] = useState<Estagio | null>(null);
+  const [grau, setGrau] = useState<number | null>(null);
   const [escolha, setEscolha] = useState<Escolha | null>(null);
   const [congelados, setCongelados] = useState<Congelado[]>([]);
   const [proxima, setProxima] = useState(false);
@@ -111,7 +118,9 @@ export function TransferenciaEmbriao() {
   const gravar = useMutation({
     mutationFn: () =>
       api(`/animais/${id}/transferencia`, "POST", {
-        embrioes: escolha ? [{ receptora_id: escolha.receptora.id, data_diagnostico: escolha.data, dono_id: escolha.dono_id }] : [],
+        embrioes: escolha
+          ? [{ receptora_id: escolha.receptora.id, data_diagnostico: escolha.data, dono_id: escolha.dono_id, estagio: escolha.estagio, grau: escolha.grau }]
+          : [],
         congelados,
       }),
     onSuccess: () => {
@@ -165,9 +174,11 @@ export function TransferenciaEmbriao() {
     const mesma = escolha?.receptora.id === r.id;
     setDataDg(mesma ? escolha.data : dayjs().add(DIAS_DG, "day").format(FMT));
     setDonoEmbriao(mesma ? escolha.dono_id : dadora.dono_id);
+    setEstagio(mesma ? escolha.estagio : null);
+    setGrau(mesma ? escolha.grau : null);
   };
   const confirmarEscolha = () => {
-    if (aEscolher && dataDg) setEscolha({ receptora: aEscolher, data: dataDg, dono_id: donoEmbriao });
+    if (aEscolher && dataDg) setEscolha({ receptora: aEscolher, data: dataDg, dono_id: donoEmbriao, estagio, grau });
     setAEscolher(null);
   };
   const amanha = dayjs().add(1, "day").startOf("day");
@@ -179,15 +190,25 @@ export function TransferenciaEmbriao() {
   const opcoesContentores = (contentores.data ?? []).map((c) => ({ value: c.id, label: c.nome }));
   const nomeDono = (did: number | null) => (donos.data ?? []).find((d) => d.id === did)?.nome ?? "—";
   const novoCongelado = () =>
-    setCongelados((cs) => [...cs, { ...(cs[cs.length - 1] ?? { contentor_id: null, canister: null, andar: 1 }), dono_id: dadora.dono_id }]);
+    setCongelados((cs) => [
+      ...cs,
+      { ...(cs[cs.length - 1] ?? { contentor_id: null, canister: null, andar: 1, estagio: null, grau: null }), dono_id: dadora.dono_id },
+    ]);
   const mudarCongelado = (i: number, x: Partial<Congelado>) => setCongelados((cs) => cs.map((c, j) => (j === i ? { ...c, ...x } : c)));
   const tirarCongelado = (i: number) => setCongelados((cs) => cs.filter((_, j) => j !== i));
   const congeladosOk = congelados.every((c) => c.dono_id && c.contentor_id && c.canister);
   const podeGravar = !!ins && (!!escolha || congelados.length > 0) && congeladosOk;
   const diasTexto = (r: Receptora) => (r.dias_ovulacao === null ? "—" : t("web.embryo.days_ago", { n: r.dias_ovulacao }));
   const semInseminacao = !ins && <Alert type="warning" showIcon title={t("web.embryo.error.no_insemination")} />;
+  const opcoesEstagio = ESTAGIOS.map((e) => ({ value: e, label: t(`web.embryo.stage.${e}`) }));
+  const opcoesGrau = [1, 2, 3, 4].map((n) => ({ value: n, label: `G${n}` }));
+  const qualidade = (x: { estagio: Estagio | null; grau: number | null }) =>
+    [x.estagio && t(`web.embryo.stage.${x.estagio}`), x.grau && `G${x.grau}`].filter(Boolean).join(" ");
   const textoEscolha =
-    escolha && `${t("web.embryo.chosen", { name: escolha.receptora.nome, data: dayjs(escolha.data).format("DD/MM/YYYY") })} · ${nomeDono(escolha.dono_id)}`;
+    escolha &&
+    [t("web.embryo.chosen", { name: escolha.receptora.nome, data: dayjs(escolha.data).format("DD/MM/YYYY") }), qualidade(escolha), nomeDono(escolha.dono_id)]
+      .filter(Boolean)
+      .join(" · ");
   const proximaConsulta = <ProximaConsulta animalId={dadora.id} nome={dadora.nome} aberto={proxima} onClose={fecharProxima} />;
 
   if (isMobile)
@@ -260,6 +281,13 @@ export function TransferenciaEmbriao() {
                   value={[c.andar]}
                   onChange={(v) => v[0] && mudarCongelado(i, { andar: v[0] as 1 | 2 })}
                 />
+                <Selector
+                  columns={2}
+                  options={opcoesEstagio}
+                  value={c.estagio ? [c.estagio] : []}
+                  onChange={(v) => mudarCongelado(i, { estagio: (v[0] as Estagio) ?? null })}
+                />
+                <Selector columns={4} options={opcoesGrau} value={c.grau ? [c.grau] : []} onChange={(v) => mudarCongelado(i, { grau: v[0] ?? null })} />
               </div>
             </List.Item>
           ))}
@@ -309,6 +337,10 @@ export function TransferenciaEmbriao() {
             opcoes={opcoesDonos}
             placeholder={t("web.dashboard.owner")}
           />
+          <div style={{ fontSize: 13, color: "#999", margin: "12px 0 6px" }}>{t("web.embryo.stage_label")}</div>
+          <Selector columns={2} options={opcoesEstagio} value={estagio ? [estagio] : []} onChange={(v) => setEstagio((v[0] as Estagio) ?? null)} />
+          <div style={{ fontSize: 13, color: "#999", margin: "12px 0 6px" }}>{t("web.embryo.grade")}</div>
+          <Selector columns={4} options={opcoesGrau} value={grau ? [grau] : []} onChange={(v) => setGrau(v[0] ?? null)} />
           <MButton block color="primary" disabled={!dataDg || !donoEmbriao} style={{ marginTop: 14 }} onClick={confirmarEscolha}>
             {t("web.embryo.choose")}
           </MButton>
@@ -441,6 +473,22 @@ export function TransferenciaEmbriao() {
                   onChange={(v) => mudarCongelado(i, { andar: v as 1 | 2 })}
                   options={[1, 2].map((n) => ({ value: n, label: t("web.embryo.floor", { n }) }))}
                 />
+                <Select
+                  allowClear
+                  style={{ width: 190 }}
+                  placeholder={t("web.embryo.stage_label")}
+                  value={c.estagio}
+                  onChange={(v) => mudarCongelado(i, { estagio: v ?? null })}
+                  options={opcoesEstagio}
+                />
+                <Select
+                  allowClear
+                  style={{ width: 90 }}
+                  placeholder={t("web.embryo.grade")}
+                  value={c.grau}
+                  onChange={(v) => mudarCongelado(i, { grau: v ?? null })}
+                  options={opcoesGrau}
+                />
                 <Button type="text" danger icon={<DeleteOutlined />} onClick={() => tirarCongelado(i)} />
               </Space>
             ))}
@@ -525,6 +573,21 @@ export function TransferenciaEmbriao() {
               options={opcoesDonos}
             />
           </div>
+          <Flex gap={12}>
+            <div style={{ flex: 1 }}>
+              <Typography.Text type="secondary">{t("web.embryo.stage_label")}</Typography.Text>
+              <Select allowClear style={{ width: "100%", marginTop: 4 }} value={estagio} onChange={(v) => setEstagio(v ?? null)} options={opcoesEstagio} />
+            </div>
+            <div>
+              <Typography.Text type="secondary">{t("web.embryo.grade")}</Typography.Text>
+              <Segmented
+                style={{ display: "flex", marginTop: 4 }}
+                value={grau ?? 0}
+                onChange={(v) => setGrau(v ? Number(v) : null)}
+                options={[{ value: 0, label: "—" }, ...opcoesGrau]}
+              />
+            </div>
+          </Flex>
         </Flex>
       </Modal>
       {proximaConsulta}

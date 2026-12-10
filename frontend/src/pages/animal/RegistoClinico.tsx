@@ -118,15 +118,17 @@ interface Historico {
     data_resultado: string | null;
     observacoes: string | null;
     lotes: { lote: number; palhetas: number; producao: string | null; dono: string | null; local: string | null }[];
-    /** Receptora: embrião transferido desta mãe (o pai é o garanhão). */
+    /** Receptora: embrião transferido desta mãe (o pai é o garanhão), estágio e grau. */
     embriao_mae?: string | null;
+    embriao_estagio?: string | null;
+    embriao_grau?: number | null;
   };
   /** Dadora: transferência de embrião (para que receptora, ou sem embrião). */
   transferencia?: {
     garanhao: string | null;
     transferido: boolean;
     congelados: number;
-    receptoras: { nome: string; data_diagnostico: string | null; resultado: string | null }[];
+    receptoras: { nome: string; data_diagnostico: string | null; resultado: string | null; estagio: string | null; grau: number | null }[];
   };
 }
 /** Inseminação ou transferência: linhas só de leitura no historial. */
@@ -139,6 +141,8 @@ function useTextoInseminacao() {
     [
       i.embriao_mae ? `${i.embriao_mae} × ${i.garanhao ?? "—"}` : i.garanhao ?? "—",
       !i.embriao_mae && (i.fresco ? t("web.insem.fresh.label") : `${t("web.insem.kind.frozen")} ${t("web.billing.straws", { count: i.palhetas })}`),
+      i.embriao_estagio && t(`web.embryo.stage.${i.embriao_estagio}`),
+      i.embriao_grau && `G${i.embriao_grau}`,
       t(`web.animal.result.${i.resultado}`),
     ]
       .filter(Boolean)
@@ -153,7 +157,17 @@ function useTextoTransferencia() {
     [
       x.transferido
         ? x.receptoras
-            .map((r) => `→ ${r.nome} (${[r.data_diagnostico && `DG ${dayjs(r.data_diagnostico).format("DD/MM")}`, r.resultado && t(`web.animal.result.${r.resultado}`)].filter(Boolean).join(" · ")})`)
+            .map(
+              (r) =>
+                `→ ${r.nome} (${[
+                  r.estagio && t(`web.embryo.stage.${r.estagio}`),
+                  r.grau && `G${r.grau}`,
+                  r.data_diagnostico && `DG ${dayjs(r.data_diagnostico).format("DD/MM")}`,
+                  r.resultado && t(`web.animal.result.${r.resultado}`),
+                ]
+                  .filter(Boolean)
+                  .join(" · ")})`,
+            )
             .join(", ")
         : x.congelados > 0
           ? t("web.embryo.not_transferred")
@@ -797,7 +811,13 @@ function useLinhasDetalhe() {
       for (const r of x.receptoras)
         linhas.push([
           t("web.embryo.col.recipient"),
-          [r.nome, r.data_diagnostico && `DG ${dayjs(r.data_diagnostico).format("DD/MM/YYYY")}`, r.resultado && t(`web.animal.result.${r.resultado}`)]
+          [
+            r.nome,
+            r.estagio && t(`web.embryo.stage.${r.estagio}`),
+            r.grau && `G${r.grau}`,
+            r.data_diagnostico && `DG ${dayjs(r.data_diagnostico).format("DD/MM/YYYY")}`,
+            r.resultado && t(`web.animal.result.${r.resultado}`),
+          ]
             .filter(Boolean)
             .join(" · "),
         ]);

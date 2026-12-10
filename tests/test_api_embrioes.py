@@ -98,10 +98,11 @@ def test_transferir_embriao_para_a_receptora(ctx):
     dia_dg = date.today() + timedelta(days=6)
     assert c.post(url, json={"embrioes": [{"receptora_id": mae, "data_diagnostico": dia_dg.isoformat()}]}).status_code == 422
     congelados = [
-        {"contentor_id": ctx["cont"], "canister": 3, "andar": 1},
+        {"contentor_id": ctx["cont"], "canister": 3, "andar": 1, "estagio": "morula", "grau": 2},
         {"contentor_id": ctx["cont"], "canister": 3, "andar": 2, "dono_id": ctx["outro"]},
     ]
-    r = c.post(url, json={"congelados": congelados, "embrioes": [{"receptora_id": rec[0], "data_diagnostico": dia_dg.isoformat(), "dono_id": ctx["outro"]}]})
+    r = c.post(url, json={"congelados": congelados, "embrioes": [{"receptora_id": rec[0], "data_diagnostico": dia_dg.isoformat(), "dono_id": ctx["outro"],
+                                                         "estagio": "blastocisto", "grau": 1}]})
     assert r.status_code == 200, r.text
 
     # Receptora sem entrada: abre-se uma visita (embrião); o embrião fica com a
@@ -125,12 +126,17 @@ def test_transferir_embriao_para_a_receptora(ctx):
     tr = next(h["transferencia"] for h in c.get(f"/api/animais/{mae}/registos").json()["historico"] if h.get("transferencia"))
     assert tr["transferido"] is True and tr["congelados"] == 2
     assert tr["receptoras"][0]["data_diagnostico"] == dia_dg.isoformat() and tr["receptoras"][0]["resultado"] == "pendente"
+    # O estágio e o grau do embrião transferido (na dadora e na receptora).
+    assert (tr["receptoras"][0]["estagio"], tr["receptoras"][0]["grau"]) == ("blastocisto", 1)
+    ins = c.get(f"/api/animais/{rec[0]}/registos").json()["historico"][0]["inseminacao"]
+    assert (ins["embriao_estagio"], ins["embriao_grau"]) == ("blastocisto", 1)
 
 
     # Os congelados: cada um no seu lugar e com o seu dono; aparecem no contentor.
     emb = {e["canister"] * 10 + e["andar"]: e for e in c.get("/api/embrioes").json() if e["dadora_id"] == mae}
     assert emb[31]["proprietario"] and emb[32]["dono_id"] == ctx["outro"] and emb[31]["dono_id"] == ctx["dono"]
     assert emb[31]["mae"] == ctx["nome_m"] and emb[31]["pai"] == ctx["pai"] and emb[31]["estado"] == "congelado"
+    assert (emb[31]["estagio"], emb[31]["grau"]) == ("morula", 2) and emb[32]["estagio"] is None
     stock = c.get(f"/api/mapa/contentores/{ctx['cont']}/stock").json()
     assert {e["id"] for e in stock["embrioes"]} == {emb[31]["id"], emb[32]["id"]}
     # O contentor com embriões não se apaga.

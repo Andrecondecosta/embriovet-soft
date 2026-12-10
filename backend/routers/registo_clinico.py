@@ -253,7 +253,7 @@ def _inseminacoes(animal_id: int, limite: int = 10) -> list[dict]:
                        MIN(COALESCE(g.nome, i.garanhao)), BOOL_OR(COALESCE(i.fresco, FALSE)),
                        SUM(COALESCE(i.palhetas_gastas, 0)), MIN(i.utilizador), MIN(COALESCE(i.resultado, 'pendente')), MIN(i.id),
                        MIN(NULLIF(TRIM(i.observacoes), '')), MIN(i.data_resultado),
-                       MIN(COALESCE(m.nome, te.mae_nome))
+                       MIN(COALESCE(m.nome, te.mae_nome)), MIN(te.estagio), MIN(te.grau)
                 FROM inseminacoes i LEFT JOIN animais g ON g.id = i.animal_id_garanhao
                 LEFT JOIN transferencias_embriao te ON te.id = i.transferencia_id
                 LEFT JOIN animais m ON m.id = te.dadora_id
@@ -285,7 +285,7 @@ def _inseminacoes(animal_id: int, limite: int = 10) -> list[dict]:
                     "local": f"{cont} · C{can} · A{andar}" if cont else None,
                 })
     out = []
-    for op, dia, hora, garanhao, fresco, palhetas, utilizador, resultado, iid, obs, data_res, mae in rows:
+    for op, dia, hora, garanhao, fresco, palhetas, utilizador, resultado, iid, obs, data_res, mae, estagio, grau in rows:
         quando = f"{dia.isoformat()}T{hora.strftime('%H:%M:%S') if hora else '00:00:00'}"
         out.append({
             "id": iid, "data_registo": quando, "dados": {}, "prioritario": False, "utilizador": utilizador, "antigo": False,
@@ -294,7 +294,7 @@ def _inseminacoes(animal_id: int, limite: int = 10) -> list[dict]:
                 "resultado": resultado, "data_resultado": data_res.isoformat() if data_res else None,
                 "observacoes": obs, "lotes": lotes.get(op, []),
                 # Receptora: embrião transferido (a mãe; o pai é o garanhão).
-                "embriao_mae": mae,
+                "embriao_mae": mae, "embriao_estagio": estagio, "embriao_grau": grau,
             },
         })
     return out
@@ -311,7 +311,7 @@ def _transferencias(animal_id: int, limite: int = 10) -> list[dict]:
                 SELECT MIN(t.id), MIN(t.criado_em), MIN(t.utilizador), MIN(t.garanhao), BOOL_OR(t.transferido),
                        SUM(t.embrioes_congelados),
                        COALESCE(JSON_AGG(JSON_BUILD_OBJECT(
-                           'nome', r.nome, 'data_diagnostico', t.data_diagnostico,
+                           'nome', r.nome, 'data_diagnostico', t.data_diagnostico, 'estagio', t.estagio, 'grau', t.grau,
                            'resultado', (SELECT MIN(COALESCE(i.resultado, 'pendente')) FROM inseminacoes i
                                           WHERE i.operation_id = t.operation_id_receptora)
                        ) ORDER BY t.id) FILTER (WHERE t.receptora_id IS NOT NULL), '[]')

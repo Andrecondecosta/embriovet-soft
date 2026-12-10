@@ -126,19 +126,26 @@ def pagina(animal_id: int, _user: dict = Depends(get_current_user)):
     return {"dadora": dadora, "receptoras": receptoras}
 
 
+ESTAGIOS = Literal["morula", "blastocisto_inicial", "blastocisto", "blastocisto_expandido"]
+
+
 class Embriao(BaseModel):
     receptora_id: int
     data_diagnostico: date
     # De quem é o embrião (por omissão o dono da dadora; pode ser outro).
     dono_id: int | None = None
+    estagio: ESTAGIOS | None = None
+    grau: int | None = Field(default=None, ge=1, le=4)
 
 
 class Congelado(BaseModel):
-    """Um embrião que se congela: proprietário e lugar no contentor."""
+    """Um embrião que se congela: proprietário, lugar no contentor, estágio e grau."""
     dono_id: int | None = None
     contentor_id: int
     canister: int = Field(ge=1, le=10)
     andar: int = Field(ge=1, le=2)
+    estagio: ESTAGIOS | None = None
+    grau: int | None = Field(default=None, ge=1, le=4)
 
 
 class TransferenciaIn(BaseModel):
@@ -266,14 +273,14 @@ def transferir(animal_id: int, d: TransferenciaIn, user: dict = Depends(get_curr
                 cur.execute(
                     """INSERT INTO transferencias_embriao (dadora_id, garanhao, animal_id_garanhao, operation_id_dadora,
                            data_transferencia, transferido, receptora_id, operation_id_receptora, data_diagnostico,
-                           embrioes_congelados, dono_id, utilizador)
-                       VALUES (%s, %s, %s, %s::uuid, %s, %s, %s, %s::uuid, %s, %s, %s, %s) RETURNING id""",
+                           embrioes_congelados, dono_id, estagio, grau, utilizador)
+                       VALUES (%s, %s, %s, %s::uuid, %s, %s, %s, %s::uuid, %s, %s, %s, %s, %s, %s) RETURNING id""",
                     (
                         animal_id, ins["garanhao"], ins["animal_id_garanhao"], ins["ref"], hoje, transferido,
                         e and e.receptora_id, e and ops[e.receptora_id], e and e.data_diagnostico,
                         # Os congelados contam-se uma vez (na primeira linha).
                         len(d.congelados) if n == 0 else 0,
-                        e and (e.dono_id or dadora["dono_id"]), user["username"][:50],
+                        e and (e.dono_id or dadora["dono_id"]), e and e.estagio, e and e.grau, user["username"][:50],
                     ),
                 )
                 tid = cur.fetchone()[0]
@@ -284,11 +291,11 @@ def transferir(animal_id: int, d: TransferenciaIn, user: dict = Depends(get_curr
             for c in d.congelados:
                 cur.execute(
                     """INSERT INTO embrioes (dadora_id, garanhao, animal_id_garanhao, dono_id, data_fecundacao, data_congelacao,
-                           data_entrada, contentor_id, canister, andar, transferencia_id, criado_por)
-                       VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+                           data_entrada, contentor_id, canister, andar, estagio, grau, transferencia_id, criado_por)
+                       VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
                     (
                         animal_id, ins["garanhao"], ins["animal_id_garanhao"], c.dono_id or dadora["dono_id"], data_fecundacao, hoje,
-                        hoje, c.contentor_id, c.canister, c.andar, primeira, user["username"][:50],
+                        hoje, c.contentor_id, c.canister, c.andar, c.estagio, c.grau, primeira, user["username"][:50],
                     ),
                 )
             # A dadora: a transferência fica feita (ou sem embrião), a
@@ -363,9 +370,6 @@ embrioes_router = APIRouter(prefix="/api/embrioes", tags=["embrioes"])
 def embrioes(todos: bool = False, _user: dict = Depends(get_current_user)):
     """Embriões congelados (menu Embriões); `todos` inclui os que já saíram."""
     return listar_embrioes() if todos else listar_embrioes("b.estado = 'congelado'")
-
-
-ESTAGIOS = Literal["morula", "blastocisto_inicial", "blastocisto", "blastocisto_expandido"]
 
 
 class Lugar(BaseModel):
@@ -523,10 +527,10 @@ def inovular(receptora_id: int, d: InovulacaoIn, user: dict = Depends(get_curren
         with conn.cursor() as cur:
             cur.execute(
                 """INSERT INTO transferencias_embriao (dadora_id, mae_nome, garanhao, data_transferencia, transferido, receptora_id,
-                       operation_id_receptora, data_diagnostico, dono_id, embriao_id, utilizador)
-                   VALUES (%s, %s, %s, %s, TRUE, %s, %s::uuid, %s, %s, %s, %s) RETURNING id""",
+                       operation_id_receptora, data_diagnostico, dono_id, embriao_id, estagio, grau, utilizador)
+                   VALUES (%s, %s, %s, %s, TRUE, %s, %s::uuid, %s, %s, %s, %s, %s, %s) RETURNING id""",
                 (emb["dadora_id"], None if emb["dadora_id"] else emb["mae"], emb["pai"], hoje, receptora_id, op,
-                 d.data_diagnostico, dono, d.embriao_id, user["username"][:50]),
+                 d.data_diagnostico, dono, d.embriao_id, emb["estagio"], emb["grau"], user["username"][:50]),
             )
             tid = cur.fetchone()[0]
             cur.execute("UPDATE inseminacoes SET transferencia_id = %s WHERE operation_id = %s::uuid", (tid, op))
