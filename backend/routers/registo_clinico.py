@@ -253,7 +253,7 @@ def _inseminacoes(animal_id: int, limite: int = 10) -> list[dict]:
                        MIN(COALESCE(g.nome, i.garanhao)), BOOL_OR(COALESCE(i.fresco, FALSE)),
                        SUM(COALESCE(i.palhetas_gastas, 0)), MIN(i.utilizador), MIN(COALESCE(i.resultado, 'pendente')), MIN(i.id),
                        MIN(NULLIF(TRIM(i.observacoes), '')), MIN(i.data_resultado),
-                       MIN(m.nome)
+                       MIN(COALESCE(m.nome, te.mae_nome))
                 FROM inseminacoes i LEFT JOIN animais g ON g.id = i.animal_id_garanhao
                 LEFT JOIN transferencias_embriao te ON te.id = i.transferencia_id
                 LEFT JOIN animais m ON m.id = te.dadora_id

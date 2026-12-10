@@ -6,6 +6,7 @@ import {
   AppstoreOutlined,
   BarChartOutlined,
   CalendarOutlined,
+  DeploymentUnitOutlined,
   EuroOutlined,
   ExperimentOutlined,
   HomeOutlined,
@@ -23,13 +24,14 @@ import { BrandMark, ProductSignature, useBrand } from "./Brand";
 import { useIsMobile } from "./responsive";
 import { MobileShell } from "./MobileShell";
 
-// Os 7 sítios do menu da app atual (Pedido 7), pela mesma ordem, e "Éguas".
+// Os 7 sítios do menu da app atual (Pedido 7), pela mesma ordem, "Éguas" e "Embriões".
 export const NAV = [
   { path: "/dashboard", label: "web.nav.dashboard", icon: <AppstoreOutlined /> },
   { path: "/eguas", label: "web.nav.eguas", icon: <UnorderedListOutlined /> },
   { path: "/estadias", label: "web.nav.estadias", icon: <HomeOutlined /> },
   { path: "/trabalho-diario", label: "web.nav.trabalho_diario", icon: <CalendarOutlined /> },
   { path: "/stock-semen", label: "web.nav.stock_semen", icon: <ExperimentOutlined /> },
+  { path: "/embrioes", label: "web.nav.embrioes", icon: <DeploymentUnitOutlined /> },
   { path: "/atividade", label: "web.nav.atividade", icon: <LineChartOutlined /> },
   { path: "/relatorios", label: "web.nav.relatorios", icon: <BarChartOutlined /> },
   { path: "/definicoes", label: "web.nav.definicoes", icon: <SettingOutlined /> },

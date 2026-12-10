@@ -147,8 +147,8 @@ def estado_reprodutivo(animal_ids: list[int]) -> dict[int, dict]:
                 SELECT DISTINCT ON (i.animal_id_egua)
                        i.animal_id_egua, i.data_inseminacao, COALESCE(i.resultado, 'pendente'),
                        d.etapa, d.resultado, d.data_exame, i.operation_id::text,
-                       (SELECT m.nome || ' × ' || t.garanhao FROM transferencias_embriao t JOIN animais m ON m.id = t.dadora_id
-                         WHERE t.id = i.transferencia_id)
+                       (SELECT COALESCE(m.nome, t.mae_nome) || ' × ' || t.garanhao FROM transferencias_embriao t
+                         LEFT JOIN animais m ON m.id = t.dadora_id WHERE t.id = i.transferencia_id)
                 FROM inseminacoes i
                 LEFT JOIN LATERAL (
                     SELECT etapa, resultado, data_exame FROM diagnosticos_gestacao g

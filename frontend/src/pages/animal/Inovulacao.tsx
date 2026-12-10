@@ -44,7 +44,7 @@ export function Inovulacao({ receptoraId, nome, aberto, onClose }: { receptoraId
     setEmbriao(e);
     setDono(e.dono_id);
     // Idade do embrião quando congelou: o DG fica para quando fizer ~14 dias.
-    const idade = dayjs(e.data_congelacao).diff(dayjs(e.data_fecundacao), "day");
+    const idade = e.dia_embriao ?? (e.data_fecundacao ? dayjs(e.data_congelacao).diff(dayjs(e.data_fecundacao), "day") : 8);
     const dg = dayjs().add(Math.max(IDADE_DG - idade, 1), "day");
     setData(dg.format(FMT));
   };

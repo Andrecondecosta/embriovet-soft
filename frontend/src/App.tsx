@@ -36,6 +36,7 @@ const EstadiasPage = lazy(() => import("./pages/estadias/EstadiasPage").then((m)
 const EguasPage = lazy(() => import("./pages/EguasPage").then((m) => ({ default: m.EguasPage })));
 const TrabalhoPage = lazy(() => import("./pages/TrabalhoPage").then((m) => ({ default: m.TrabalhoPage })));
 const AnimalPage = lazy(() => import("./pages/animal/AnimalPage").then((m) => ({ default: m.AnimalPage })));
+const EmbrioesPage = lazy(() => import("./pages/embrioes/EmbrioesPage").then((m) => ({ default: m.EmbrioesPage })));
 const TransferenciaEmbriao = lazy(() => import("./pages/animal/TransferenciaEmbriao").then((m) => ({ default: m.TransferenciaEmbriao })));
 const InseminacaoPage = lazy(() => import("./pages/InseminacaoPage").then((m) => ({ default: m.InseminacaoPage })));
 const ImportarPage = lazy(() => import("./pages/stock/ImportarPage").then((m) => ({ default: m.ImportarPage })));
@@ -171,6 +172,7 @@ export function App() {
                         <Route path="/stock-semen/novo" element={pagina(<AddLotePage />)} />
                         <Route path="/stock-semen/importar" element={pagina(<ImportarPage />)} />
                         <Route path="/stock-semen/:tab?" element={pagina(<StockPage />)} />
+                        <Route path="/embrioes/:tab?" element={pagina(<EmbrioesPage />)} />
                         <Route path="*" element={<Navigate to="/dashboard" replace />} />
                       </Route>
                     </>

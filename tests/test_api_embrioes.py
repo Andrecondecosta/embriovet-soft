@@ -211,3 +211,45 @@ def test_estadia_da_receptora_paga_pelo_dono_do_embriao(ctx):
               "linhas": [{"tipo": "estadia", "ref_id": l["ref_id"], "inicio": l["inicio"], "fim": l["fim"]}
                          for l in linhas if l["dono_id"] == ctx["outro"]]}
     assert c.post("/api/faturacao/faturar", json={"faturas": [fatura]}).json() == {"linhas": 1}
+
+
+def test_receber_embrioes_de_fora_enviar_descartar_e_inovular(ctx):
+    c, rec = ctx["c"], ctx["rec"][1]
+    hoje = date.today()
+    mae_fora = f"{P}MaeFora{uuid.uuid4().hex[:4]}"
+    lugar = {"contentor_id": ctx["cont"], "canister": 5, "andar": 2}
+    corpo = {"dono_id": ctx["outro"], "mae_nome": mae_fora, "pai_nome": ctx["pai"], "data_congelacao": (hoje - timedelta(days=400)).isoformat(),
+             "data_entrada": (hoje - timedelta(days=5)).isoformat(), "origem": "Clínica X", "estagio": "blastocisto", "grau": 1,
+             "dia_embriao": 7, "embrioes": [lugar] * 3}
+    assert c.post("/api/embrioes/receber", json={**corpo, "mae_nome": None}).json()["detail"]["code"] == "web.embryo.error.mother"
+    assert c.post("/api/embrioes/receber", json={**corpo, "data_entrada": (hoje + timedelta(days=1)).isoformat()}).status_code == 422
+    assert c.post("/api/embrioes/receber", json=corpo).json() == {"recebidos": 3}
+    meus = [e for e in c.get("/api/embrioes").json() if e["mae"] == mae_fora]
+    assert len(meus) == 3 and meus[0]["origem"] == "Clínica X" and meus[0]["estagio"] == "blastocisto" and meus[0]["dia_embriao"] == 7
+    # Faturação: conta a partir do dia em que chegaram (não da congelação).
+    q = {"inicio": (hoje - timedelta(days=30)).isoformat(), "fim": hoje.isoformat(), "tipo": "embriao", "dono_id": ctx["outro"]}
+    linhas = [l for l in c.get("/api/faturacao/por-faturar", params=q).json() if l["ref_id"] in {e["id"] for e in meus}]
+    assert len(linhas) == 3 and all(l["inicio"] == (hoje - timedelta(days=5)).isoformat() and l["dias"] == 6 for l in linhas)
+
+    a, b, x = (e["id"] for e in meus)
+    # Enviar exige destino; descartar exige motivo.
+    assert c.post("/api/embrioes/saida", json={"ids": [a], "tipo": "enviado"}).json()["detail"]["code"] == "web.embryo.error.destination"
+    assert c.post("/api/embrioes/saida", json={"ids": [b], "tipo": "descartado"}).json()["detail"]["code"] == "web.embryo.error.reason"
+    assert c.post("/api/embrioes/saida", json={"ids": [a], "tipo": "enviado", "destino": "Dono (devolvido)"}).status_code == 200
+    assert c.post("/api/embrioes/saida", json={"ids": [b], "tipo": "descartado", "motivo": "Degenerado"}).status_code == 200
+    assert c.post("/api/embrioes/saida", json={"ids": [a], "tipo": "descartado", "motivo": "x"}).json()["detail"]["code"] == "web.embryo.error.used"
+    assert [e["id"] for e in c.get("/api/embrioes").json() if e["mae"] == mae_fora] == [x]
+    mov = {(m["embriao_id"], m["tipo"]) for m in c.get("/api/embrioes/movimentos").json()}
+    assert {(a, "recebido"), (a, "enviado"), (b, "descartado")} <= mov
+
+    # Inovular o recebido (mãe de fora): a idade é o dia indicado (D7).
+    dia_dg = hoje + timedelta(days=7)
+    assert c.post(f"/api/animais/{rec}/inovulacao", json={"embriao_id": x, "data_diagnostico": dia_dg.isoformat()}).status_code == 200
+    assert _um("SELECT data_inseminacao FROM inseminacoes WHERE animal_id_egua = %s", (rec,))[0] == hoje - timedelta(days=7)
+    assert estado_reprodutivo([rec])[rec]["embriao"] == f"{mae_fora} × {ctx['pai']}"
+    hist = c.get(f"/api/animais/{rec}/registos").json()["historico"]
+    assert hist[0]["inseminacao"]["embriao_mae"] == mae_fora
+    # Embriões de fora apagam-se no fim (sem dadora na app).
+    _um("UPDATE inseminacoes SET transferencia_id = NULL WHERE animal_id_egua = %s", (rec,))
+    _um("DELETE FROM transferencias_embriao WHERE mae_nome = %s", (mae_fora,))
+    _um("DELETE FROM embrioes WHERE mae_nome = %s", (mae_fora,))

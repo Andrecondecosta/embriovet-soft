@@ -16,7 +16,8 @@ registo de transferido ou não, e falta marcar-lhe a próxima consulta.
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -283,11 +284,11 @@ def transferir(animal_id: int, d: TransferenciaIn, user: dict = Depends(get_curr
             for c in d.congelados:
                 cur.execute(
                     """INSERT INTO embrioes (dadora_id, garanhao, animal_id_garanhao, dono_id, data_fecundacao, data_congelacao,
-                           contentor_id, canister, andar, transferencia_id, criado_por)
-                       VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+                           data_entrada, contentor_id, canister, andar, transferencia_id, criado_por)
+                       VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
                     (
                         animal_id, ins["garanhao"], ins["animal_id_garanhao"], c.dono_id or dadora["dono_id"], data_fecundacao, hoje,
-                        c.contentor_id, c.canister, c.andar, primeira, user["username"][:50],
+                        hoje, c.contentor_id, c.canister, c.andar, primeira, user["username"][:50],
                     ),
                 )
             # A dadora: a transferência fica feita (ou sem embrião), a
@@ -312,29 +313,46 @@ def transferir(animal_id: int, d: TransferenciaIn, user: dict = Depends(get_curr
 # ── Embriões congelados ───────────────────────────────────────────────────
 
 COLS_EMBRIAO = """
-    SELECT b.id, b.dadora_id, m.nome, b.garanhao, b.dono_id, o.nome, b.data_fecundacao, b.data_congelacao,
-           b.contentor_id, c.codigo, b.canister, b.andar, b.estado, r.nome, b.data_inovulacao
+    SELECT b.id, b.dadora_id, COALESCE(m.nome, b.mae_nome), b.garanhao, b.dono_id, o.nome, b.data_fecundacao, b.data_congelacao,
+           b.contentor_id, c.codigo, b.canister, b.andar, b.estado, r.nome, b.data_inovulacao,
+           b.origem, b.estagio, b.grau, b.dia_embriao, b.data_entrada, b.data_saida, b.saida_destino, b.saida_motivo,
+           b.criado_por, b.saida_por
     FROM embrioes b
-    JOIN animais m ON m.id = b.dadora_id
+    LEFT JOIN animais m ON m.id = b.dadora_id
     LEFT JOIN dono o ON o.id = b.dono_id
     LEFT JOIN contentores c ON c.id = b.contentor_id
     LEFT JOIN animais r ON r.id = b.receptora_id
 """
 CHAVES_EMBRIAO = ["id", "dadora_id", "mae", "pai", "dono_id", "proprietario", "data_fecundacao", "data_congelacao",
-                  "contentor_id", "contentor", "canister", "andar", "estado", "receptora", "data_inovulacao"]
+                  "contentor_id", "contentor", "canister", "andar", "estado", "receptora", "data_inovulacao",
+                  "origem", "estagio", "grau", "dia_embriao", "data_entrada", "data_saida", "saida_destino", "saida_motivo",
+                  "criado_por", "saida_por"]
+DATAS_EMBRIAO = ("data_fecundacao", "data_congelacao", "data_inovulacao", "data_entrada", "data_saida")
+# Idade do embrião quando não se sabe (recebido sem dia): D8.
+IDADE_PADRAO = 8
 
 
 def _embriao_dict(r) -> dict:
     x = dict(zip(CHAVES_EMBRIAO, r))
-    for k in ("data_fecundacao", "data_congelacao", "data_inovulacao"):
+    for k in DATAS_EMBRIAO:
         x[k] = x[k].isoformat() if x[k] else None
     return x
+
+
+def _idade(emb: dict) -> int:
+    """Dias do embrião quando congelou: o dia indicado (D6–D9), ou da
+    fecundação até à congelação, ou D8."""
+    if emb.get("dia_embriao"):
+        return int(emb["dia_embriao"])
+    if emb.get("data_fecundacao") and emb.get("data_congelacao"):
+        return (date.fromisoformat(emb["data_congelacao"]) - date.fromisoformat(emb["data_fecundacao"])).days
+    return IDADE_PADRAO
 
 
 def listar_embrioes(where: str = "TRUE", params: tuple = ()) -> list[dict]:
     with get_connection() as conn:
         with conn.cursor() as cur:
-            cur.execute(f"{COLS_EMBRIAO} WHERE {where} ORDER BY b.data_congelacao DESC, b.id DESC", params)
+            cur.execute(f"{COLS_EMBRIAO} WHERE {where} ORDER BY b.data_entrada DESC NULLS LAST, b.id DESC", params)
             return [_embriao_dict(r) for r in cur.fetchall()]
 
 
@@ -343,8 +361,125 @@ embrioes_router = APIRouter(prefix="/api/embrioes", tags=["embrioes"])
 
 @embrioes_router.get("")
 def embrioes(todos: bool = False, _user: dict = Depends(get_current_user)):
-    """Embriões congelados (separador Embriões do Stock); `todos` inclui os já inovulados."""
+    """Embriões congelados (menu Embriões); `todos` inclui os que já saíram."""
     return listar_embrioes() if todos else listar_embrioes("b.estado = 'congelado'")
+
+
+ESTAGIOS = Literal["morula", "blastocisto_inicial", "blastocisto", "blastocisto_expandido"]
+
+
+class Lugar(BaseModel):
+    contentor_id: int
+    canister: int = Field(ge=1, le=10)
+    andar: int = Field(ge=1, le=2)
+
+
+class ReceberIn(BaseModel):
+    """Embriões que chegam de fora: a mãe e o pai podem não estar na app."""
+    dono_id: int
+    mae_id: int | None = None
+    mae_nome: str | None = Field(default=None, max_length=200)
+    pai_nome: str = Field(min_length=1, max_length=200)
+    data_congelacao: date
+    data_entrada: date | None = None
+    origem: str | None = Field(default=None, max_length=200)
+    estagio: ESTAGIOS | None = None
+    grau: int | None = Field(default=None, ge=1, le=4)
+    dia_embriao: int | None = Field(default=None, ge=6, le=9)
+    embrioes: list[Lugar] = Field(min_length=1, max_length=50)
+
+
+@embrioes_router.post("/receber", status_code=201)
+def receber(d: ReceberIn, user: dict = Depends(get_current_user)):
+    hoje = date.today()
+    entrada = d.data_entrada or hoje
+    mae_nome = (d.mae_nome or "").strip() or None
+    pai = d.pai_nome.strip()
+    if not d.mae_id and not mae_nome:
+        raise _erro(422, "web.embryo.error.mother")
+    if not pai:
+        raise _erro(422, "web.embryo.error.father")
+    if entrada > hoje or d.data_congelacao > entrada:
+        raise _erro(422, "web.embryo.error.dates")
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            _donos_validos(cur, {d.dono_id})
+            if d.mae_id:
+                cur.execute("SELECT nome FROM animais WHERE id = %s AND tipo IN ('egua', 'receptora')", (d.mae_id,))
+                if not cur.fetchone():
+                    raise _erro(422, "web.embryo.error.mother")
+                mae_nome = None
+            cur.execute("SELECT COUNT(*) FROM contentores WHERE id = ANY(%s) AND ativo = TRUE", (list({e.contentor_id for e in d.embrioes}),))
+            if cur.fetchone()[0] != len({e.contentor_id for e in d.embrioes}):
+                raise _erro(422, "web.embryo.error.container")
+            cur.execute("SELECT id FROM animais WHERE tipo = 'garanhao' AND LOWER(nome) = LOWER(%s) LIMIT 1", (pai,))
+            g = cur.fetchone()
+            fecundacao = d.data_congelacao - timedelta(days=d.dia_embriao) if d.dia_embriao else None
+            for e in d.embrioes:
+                cur.execute(
+                    """INSERT INTO embrioes (dadora_id, mae_nome, garanhao, animal_id_garanhao, dono_id, data_fecundacao, data_congelacao,
+                           data_entrada, origem, estagio, grau, dia_embriao, contentor_id, canister, andar, criado_por)
+                       VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+                    (
+                        d.mae_id, mae_nome, pai, g and g[0], d.dono_id, fecundacao, d.data_congelacao, entrada,
+                        (d.origem or "").strip() or None, d.estagio, d.grau, d.dia_embriao,
+                        e.contentor_id, e.canister, e.andar, user["username"][:50],
+                    ),
+                )
+        conn.commit()
+    return {"recebidos": len(d.embrioes)}
+
+
+class SaidaIn(BaseModel):
+    """Enviar/devolver para fora ou descartar (um ou vários embriões)."""
+    ids: list[int] = Field(min_length=1, max_length=50)
+    tipo: Literal["enviado", "descartado"]
+    data: date | None = None
+    destino: str | None = Field(default=None, max_length=200)
+    motivo: str | None = Field(default=None, max_length=500)
+
+
+@embrioes_router.post("/saida")
+def saida(d: SaidaIn, user: dict = Depends(get_current_user)):
+    dia = d.data or date.today()
+    destino = (d.destino or "").strip() or None
+    motivo = (d.motivo or "").strip() or None
+    if dia > date.today():
+        raise _erro(422, "web.embryo.error.dates")
+    if d.tipo == "enviado" and not destino:
+        raise _erro(422, "web.embryo.error.destination")
+    if d.tipo == "descartado" and not motivo:
+        raise _erro(422, "web.embryo.error.reason")
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """UPDATE embrioes SET estado = %s, data_saida = %s, saida_destino = %s, saida_motivo = %s, saida_por = %s
+                   WHERE id = ANY(%s) AND estado = 'congelado' AND data_entrada <= %s""",
+                (d.tipo, dia, destino, motivo, user["username"][:50], d.ids, dia),
+            )
+            if cur.rowcount != len(set(d.ids)):
+                conn.rollback()
+                raise _erro(409, "web.embryo.error.used")
+        conn.commit()
+    return {"ok": True, "n": len(d.ids)}
+
+
+@embrioes_router.get("/movimentos")
+def movimentos(_user: dict = Depends(get_current_user)):
+    """Entradas (congelados aqui ou recebidos) e saídas (inovulação, envio,
+    descarte) de cada embrião, mais recentes primeiro."""
+    out = []
+    for e in listar_embrioes():
+        base = {"embriao_id": e["id"], "mae": e["mae"], "pai": e["pai"], "proprietario": e["proprietario"],
+                "local": f"{e['contentor'] or '—'} · C{e['canister']} · A{e['andar']}"}
+        out.append({**base, "data": e["data_entrada"], "tipo": "recebido" if e["origem"] or not e["dadora_id"] else "congelado",
+                    "detalhe": e["origem"], "utilizador": e["criado_por"]})
+        if e["estado"] == "inovulado":
+            out.append({**base, "data": e["data_inovulacao"], "tipo": "inovulado", "detalhe": e["receptora"], "utilizador": None})
+        elif e["estado"] in ("enviado", "descartado"):
+            out.append({**base, "data": e["data_saida"], "tipo": e["estado"],
+                        "detalhe": e["saida_destino"] or e["saida_motivo"], "utilizador": e["saida_por"]})
+    return sorted(out, key=lambda x: (x["data"] or "", x["embriao_id"]), reverse=True)
 
 
 class InovulacaoIn(BaseModel):
@@ -378,20 +513,20 @@ def inovular(receptora_id: int, d: InovulacaoIn, user: dict = Depends(get_curren
         conn.commit()
     # Idade do embrião quando congelou: na receptora conta como se fecundado
     # há essa idade (o DG e o parto acertam pela idade do embrião).
-    idade = date.fromisoformat(emb["data_congelacao"]) - date.fromisoformat(emb["data_fecundacao"])
     dono = d.dono_id or emb["dono_id"]
     op = _embriao_na_receptora(
         receptora=receptora, estadia_id=estadia_id, dono_id=dono, mae=emb["mae"], pai=emb["pai"],
-        data_fecundacao=hoje - idade, data_diagnostico=d.data_diagnostico, utilizador=user["username"],
+        data_fecundacao=hoje - timedelta(days=_idade(emb)), data_diagnostico=d.data_diagnostico, utilizador=user["username"],
         nota=f"inovulação (congelado) a {hoje:%d/%m/%Y}",
     )
     with get_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
-                """INSERT INTO transferencias_embriao (dadora_id, garanhao, data_transferencia, transferido, receptora_id,
+                """INSERT INTO transferencias_embriao (dadora_id, mae_nome, garanhao, data_transferencia, transferido, receptora_id,
                        operation_id_receptora, data_diagnostico, dono_id, embriao_id, utilizador)
-                   VALUES (%s, %s, %s, TRUE, %s, %s::uuid, %s, %s, %s, %s) RETURNING id""",
-                (emb["dadora_id"], emb["pai"], hoje, receptora_id, op, d.data_diagnostico, dono, d.embriao_id, user["username"][:50]),
+                   VALUES (%s, %s, %s, %s, TRUE, %s, %s::uuid, %s, %s, %s, %s) RETURNING id""",
+                (emb["dadora_id"], None if emb["dadora_id"] else emb["mae"], emb["pai"], hoje, receptora_id, op,
+                 d.data_diagnostico, dono, d.embriao_id, user["username"][:50]),
             )
             tid = cur.fetchone()[0]
             cur.execute("UPDATE inseminacoes SET transferencia_id = %s WHERE operation_id = %s::uuid", (tid, op))

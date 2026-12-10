@@ -17,8 +17,9 @@ Regras de contagem:
   com o stock de hoje. Uma transferência para outro dono cria um lote
   novo desse dono: cada dono paga só os seus dias.
 - Embriões congelados: cada embrião conta os dias no contentor, do dia em
-  que congelou até ao da inovulação (esse dia ainda conta); como o sémen,
-  pode faturar-se para a frente.
+  que entrou (congelado aqui ou recebido de fora) até ao da saída
+  (inovulação, envio, descarte — esse dia ainda conta); como o sémen, pode
+  faturar-se para a frente.
 """
 
 from __future__ import annotations
@@ -144,12 +145,12 @@ def _periodos_embriao(cur, animal_ids: list[int]) -> dict[int, list[tuple]]:
         return {}
     cur.execute(
         """
-        SELECT t.receptora_id, t.data_transferencia, t.dono_id, d.nome, COALESCE(d.da_clinica, FALSE), m.nome,
+        SELECT t.receptora_id, t.data_transferencia, t.dono_id, d.nome, COALESCE(d.da_clinica, FALSE), COALESCE(m.nome, t.mae_nome),
                (SELECT MIN(COALESCE(i.resultado, 'pendente')) FROM inseminacoes i WHERE i.operation_id = t.operation_id_receptora),
                (SELECT MIN(i.data_resultado) FROM inseminacoes i WHERE i.operation_id = t.operation_id_receptora)
         FROM transferencias_embriao t
         JOIN dono d ON d.id = t.dono_id
-        JOIN animais m ON m.id = t.dadora_id
+        LEFT JOIN animais m ON m.id = t.dadora_id
         WHERE t.receptora_id = ANY(%s)
         ORDER BY t.receptora_id, t.data_transferencia, t.id
         """,
@@ -265,14 +266,15 @@ def _qtd_lote(item: dict, a: date, b: date) -> int:
 def _embrioes(cur, inicio: date, fim: date, dono_id: int | None, ids: list[int] | None = None) -> list[dict]:
     cur.execute(
         """
-        SELECT b.id, b.dono_id, d.nome, m.nome, b.garanhao, b.data_congelacao, b.data_inovulacao,
+        SELECT b.id, b.dono_id, d.nome, COALESCE(m.nome, b.mae_nome), b.garanhao,
+               COALESCE(b.data_entrada, b.data_congelacao), COALESCE(b.data_inovulacao, b.data_saida),
                c.codigo, b.canister, b.andar
         FROM embrioes b
-        JOIN animais m ON m.id = b.dadora_id
+        LEFT JOIN animais m ON m.id = b.dadora_id
         LEFT JOIN dono d ON d.id = b.dono_id
         LEFT JOIN contentores c ON c.id = b.contentor_id
-        WHERE b.data_congelacao <= %(fim)s
-          AND (b.data_inovulacao IS NULL OR b.data_inovulacao >= %(inicio)s)
+        WHERE COALESCE(b.data_entrada, b.data_congelacao) <= %(fim)s
+          AND COALESCE(b.data_inovulacao, b.data_saida, %(inicio)s) >= %(inicio)s
           AND (%(dono)s::int IS NULL OR b.dono_id = %(dono)s)
           AND NOT COALESCE(d.da_clinica, FALSE)
           AND (%(ids)s::int[] IS NULL OR b.id = ANY(%(ids)s))
