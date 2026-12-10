@@ -177,3 +177,37 @@ def test_embrioes_congelados_faturam_embrioes_x_dias(ctx):
     assert c.post(f"/api/animais/{ctx['rec'][0]}/inovulacao", json={"embriao_id": emb["id"], "data_diagnostico": fim.isoformat()}).status_code == 200
     depois = {"inicio": (fim + timedelta(days=1)).isoformat(), "fim": (fim + timedelta(days=5)).isoformat(), "tipo": "embriao", "dono_id": ctx["outro"]}
     assert len(c.get("/api/faturacao/por-faturar", params=depois).json()) == 1
+
+
+def test_estadia_da_receptora_paga_pelo_dono_do_embriao(ctx):
+    c, mae, rec = ctx["c"], ctx["mae"], ctx["rec"][0]
+    hoje = date.today()
+    d = lambda n: (hoje - timedelta(days=n)).isoformat()  # noqa: E731
+    # A receptora está na clínica há 12 dias, na conta do dono dela.
+    _um(
+        """INSERT INTO estadias (tipo_registo, animal_id, dono_id, data_entrada, motivo, estado)
+           VALUES ('estadia', %s, %s, %s, 'embriao', 'internado')""",
+        (rec, ctx["dono"], hoje - timedelta(days=12)),
+    )
+    corpo = {"embrioes": [{"receptora_id": rec, "data_diagnostico": (hoje + timedelta(days=6)).isoformat(), "dono_id": ctx["outro"]}]}
+    assert c.post(f"/api/animais/{mae}/transferencia", json=corpo).status_code == 200
+    # Como se a transferência fosse há 10 dias e o DG negativo há 3.
+    _um("UPDATE transferencias_embriao SET data_transferencia = %s WHERE receptora_id = %s", (hoje - timedelta(days=10), rec))
+    _um(
+        """UPDATE inseminacoes SET resultado = 'falhou', data_resultado = %s
+           WHERE operation_id = (SELECT operation_id_receptora FROM transferencias_embriao WHERE receptora_id = %s)""",
+        (hoje - timedelta(days=3), rec),
+    )
+    linhas = c.get("/api/faturacao/por-faturar", params={"inicio": d(12), "fim": d(0), "tipo": "estadia"}).json()
+    meus = sorted((l["dono_id"], l["inicio"], l["fim"]) for l in linhas if l["animal"].startswith(P) and l["descricao"].split(" · ")[0] in {
+        r["nome"] for r in c.get(f"/api/animais/{mae}/transferencia").json()["receptoras"] if r["id"] == rec})
+    assert meus == sorted([
+        (ctx["dono"], d(12), d(11)),  # antes do embrião: o dono da receptora
+        (ctx["outro"], d(10), d(3)),  # com o embrião (o dia do DG negativo ainda conta)
+        (ctx["dono"], d(2), d(0)),  # depois do negativo: volta ao dono antigo
+    ])
+    # Faturar a parte do dono do embrião (só ele).
+    fatura = {"dono_id": ctx["outro"], "fatura_numero": f"{P}E1", "fatura_data": d(0),
+              "linhas": [{"tipo": "estadia", "ref_id": l["ref_id"], "inicio": l["inicio"], "fim": l["fim"]}
+                         for l in linhas if l["dono_id"] == ctx["outro"]]}
+    assert c.post("/api/faturacao/faturar", json={"faturas": [fatura]}).json() == {"linhas": 1}

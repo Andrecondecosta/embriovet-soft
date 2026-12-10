@@ -7,7 +7,9 @@ número/data da fatura feita no programa de faturação (`faturacao_linhas`).
 Regras de contagem:
 - Estadia: contam o dia de entrada e o de saída (entra a 1, sai a 3 = 3
   dias). "Externo" não conta (o animal não está no centro). Estadia em
-  aberto conta até hoje.
+  aberto conta até hoje. Receptora com embrião: do dia da transferência
+  (ou inovulação) os dias são do dono do embrião; com DG negativo, esse dia
+  ainda é dele e a seguir volta ao dono da estadia.
 - Armazenamento: cada dia conta as palhetas que o lote tinha no início
   desse dia, por isso o dia em que saem (inseminação, transferência,
   venda, devolução) ainda conta. Os níveis reconstroem-se para trás a
@@ -84,7 +86,7 @@ def _estadias(cur, inicio: date, fim: date, dono_id: int | None, ids: list[int] 
     cur.execute(
         """
         SELECT e.id, e.dono_id, d.nome, a.nome, a.tipo, e.tipo_registo, al.nome,
-               e.data_entrada, e.data_saida
+               e.data_entrada, e.data_saida, COALESCE(d.da_clinica, FALSE), e.animal_id
         FROM estadias e
         JOIN animais a ON a.id = e.animal_id
         LEFT JOIN dono d ON d.id = e.dono_id
@@ -92,8 +94,12 @@ def _estadias(cur, inicio: date, fim: date, dono_id: int | None, ids: list[int] 
         WHERE (e.tipo_registo <> 'externo' OR EXISTS (SELECT 1 FROM estadias_mudancas m WHERE m.estadia_id = e.id))
           AND e.data_entrada <= %(fim)s
           AND (e.data_saida IS NULL OR e.data_saida >= %(inicio)s)
-          AND (%(dono)s::int IS NULL OR e.dono_id = %(dono)s)
-          AND NOT COALESCE(d.da_clinica, FALSE)  -- a própria clínica não se fatura
+          AND (
+              ((%(dono)s::int IS NULL OR e.dono_id = %(dono)s)
+               AND NOT COALESCE(d.da_clinica, FALSE))  -- a própria clínica não se fatura
+              -- Receptora com embrião: esses dias são do dono do embrião.
+              OR EXISTS (SELECT 1 FROM transferencias_embriao t WHERE t.receptora_id = e.animal_id AND t.dono_id IS NOT NULL)
+          )
           AND (%(ids)s::int[] IS NULL OR e.id = ANY(%(ids)s))
         ORDER BY d.nome, a.nome, e.data_entrada
         """,
@@ -108,20 +114,73 @@ def _estadias(cur, inicio: date, fim: date, dono_id: int | None, ids: list[int] 
         )
         for eid, data, de, para in cur.fetchall():
             mudancas[eid].append((data, de, para))
+    embrioes = _periodos_embriao(cur, list({r[10] for r in linhas}))
     itens = []
-    for eid, dono, dono_nome, animal, tipo_animal, tipo_registo, aloj, entrada, saida in linhas:
-        # Uma linha por período na clínica (passou de externo a estadia e/ou ao contrário).
+    for eid, dono, dono_nome, animal, tipo_animal, tipo_registo, aloj, entrada, saida, da_clinica, animal_id in linhas:
+        # Uma linha por período na clínica (passou de externo a estadia e/ou ao contrário)
+        # e por dono (os dias com embrião são do dono do embrião).
         for p_ini, p_fim in _periodos(entrada, saida, tipo_registo, mudancas.get(eid, [])):
             a, b = max(p_ini, inicio), min(p_fim or hoje, fim)
             if a > b:
                 continue
-            itens.append({
-                "tipo": "estadia", "ref_id": eid, "dono_id": dono, "dono_nome": dono_nome,
-                "descricao": " · ".join(x for x in (animal, aloj) if x),
-                "animal": animal, "tipo_animal": tipo_animal, "tipo_registo": tipo_registo, "alojamento": aloj,
-                "entrada": entrada, "saida": saida, "limite": (a, b),
-            })
+            for sa, sb, quem in _por_dono(a, b, (dono, dono_nome, da_clinica, None), embrioes.get(animal_id, [])):
+                s_dono, s_nome, s_clinica, mae = quem
+                if s_clinica or (dono_id is not None and s_dono != dono_id):
+                    continue
+                itens.append({
+                    "tipo": "estadia", "ref_id": eid, "dono_id": s_dono, "dono_nome": s_nome,
+                    "descricao": " · ".join(x for x in (animal, aloj, mae and f"embrião de {mae}") if x),
+                    "animal": animal, "tipo_animal": tipo_animal, "tipo_registo": tipo_registo, "alojamento": aloj,
+                    "entrada": entrada, "saida": saida, "limite": (sa, sb),
+                })
     return itens
+
+
+def _periodos_embriao(cur, animal_ids: list[int]) -> dict[int, list[tuple]]:
+    """Por receptora, os períodos com embrião: (início, fim ou None, (dono,
+    nome, da_clínica, mãe)). Começa no dia da transferência / inovulação;
+    acaba no dia do DG negativo (ainda conta) ou quando chega outro embrião."""
+    if not animal_ids:
+        return {}
+    cur.execute(
+        """
+        SELECT t.receptora_id, t.data_transferencia, t.dono_id, d.nome, COALESCE(d.da_clinica, FALSE), m.nome,
+               (SELECT MIN(COALESCE(i.resultado, 'pendente')) FROM inseminacoes i WHERE i.operation_id = t.operation_id_receptora),
+               (SELECT MIN(i.data_resultado) FROM inseminacoes i WHERE i.operation_id = t.operation_id_receptora)
+        FROM transferencias_embriao t
+        JOIN dono d ON d.id = t.dono_id
+        JOIN animais m ON m.id = t.dadora_id
+        WHERE t.receptora_id = ANY(%s)
+        ORDER BY t.receptora_id, t.data_transferencia, t.id
+        """,
+        (animal_ids,),
+    )
+    out: dict[int, list] = defaultdict(list)
+    for rid, dia, dono, nome, clinica, mae, resultado, data_res in cur.fetchall():
+        fim = data_res if resultado == "falhou" and data_res else None
+        lista = out[rid]
+        # Chegou outro embrião: o anterior acaba no dia antes.
+        if lista and (lista[-1][1] is None or lista[-1][1] >= dia):
+            lista[-1] = (lista[-1][0], dia - timedelta(days=1), lista[-1][2])
+        lista.append((dia, fim, (dono, nome, clinica, mae)))
+    return out
+
+
+def _por_dono(a: date, b: date, base: tuple, embrioes: list[tuple]):
+    """Parte [a, b] pelos períodos com embrião: (início, fim, quem paga)."""
+    cortes = []
+    for ini, fim, quem in embrioes:
+        x, y = max(a, ini), min(b, fim or b)
+        if x <= y:
+            cortes.append((x, y, quem))
+    dia = a
+    for x, y, quem in cortes:
+        if dia < x:
+            yield dia, x - timedelta(days=1), base
+        yield x, y, quem
+        dia = y + timedelta(days=1)
+    if dia <= b:
+        yield dia, b, base
 
 
 def _qtd_estadia(_item: dict, a: date, b: date) -> int:
