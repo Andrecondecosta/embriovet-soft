@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../../api/client";
+import type { EmbriaoCongelado } from "../../embrioes/api";
 
 export interface Contentor {
   id: number;
@@ -9,6 +10,8 @@ export interface Contentor {
   y: number;
   palhetas: number;
   lotes: number;
+  /** Embriões congelados guardados neste contentor. */
+  embrioes?: number;
 }
 
 export interface MapaResposta {
@@ -34,6 +37,7 @@ export interface LoteContentor {
 export interface StockContentor {
   contentor: { id: number; codigo: string; descricao: string | null; x: number; y: number };
   lotes: LoteContentor[];
+  embrioes?: EmbriaoCongelado[];
   palhetas: number;
 }
 

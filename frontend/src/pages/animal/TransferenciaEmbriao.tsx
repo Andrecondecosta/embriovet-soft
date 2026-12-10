@@ -10,32 +10,35 @@ import {
   Descriptions,
   Flex,
   Input,
-  InputNumber,
   Modal,
   Popconfirm,
+  Segmented,
+  Select,
   Space,
   Spin,
   Table,
   Tag,
   Typography,
 } from "antd";
-import { ArrowLeftOutlined } from "@ant-design/icons";
-import { Button as MButton, DotLoading, ErrorBlock, List, Popup, SearchBar, Stepper, Dialog } from "antd-mobile";
+import { ArrowLeftOutlined, DeleteOutlined, PlusOutlined } from "@ant-design/icons";
+import { Button as MButton, Dialog, DotLoading, ErrorBlock, List, Popup, SearchBar, Selector } from "antd-mobile";
 
 import { api } from "../../api/client";
 import { useT } from "../../i18n/I18n";
 import { useIsMobile } from "../../components/responsive";
 import { notifySuccess, useErrorMessage, useNotifyError } from "../../components/errors";
 import { dataCurta } from "../../components/csv";
-import { DataCampo } from "../../components/mobile";
+import { DataCampo, SeletorPesquisa } from "../../components/mobile";
 import { FORMATO_DATA } from "../../components/datas";
 import { TagReprodutivo, useEstadoReprodutivo, type Repro } from "../../components/EstadoReprodutivo";
+import { useOpcoes } from "../stock/api";
 import { useResumo } from "./RegistoClinico";
 import { ProximaConsulta } from "./ProximaConsulta";
 
 interface Dadora {
   id: number;
   nome: string;
+  dono_id: number | null;
   proprietario: string | null;
   inseminacao: { ref: string; data: string; garanhao: string | null } | null;
   ovulacao: string | null;
@@ -56,6 +59,14 @@ interface Receptora {
 interface Escolha {
   receptora: Receptora;
   data: string;
+  dono_id: number | null;
+}
+/** Um embrião a congelar: de quem é e onde fica no contentor. */
+interface Congelado {
+  dono_id: number | null;
+  contentor_id: number | null;
+  canister: number | null;
+  andar: 1 | 2;
 }
 
 const FMT = "YYYY-MM-DD";
@@ -63,12 +74,14 @@ const FMT = "YYYY-MM-DD";
 const DIAS_DG = 6;
 // Sincronia: a receptora ovulou entre 1 dia antes e 3 dias depois da dadora.
 const SINC = { antes: 1, depois: 3 };
+const CANISTERS = Array.from({ length: 10 }, (_, i) => i + 1);
 
 /**
  * Transferência de embrião: a dadora (o embrião, mãe × pai) em cima e as
  * receptoras ativas com o resumo clínico. Toca-se numa receptora e escolhe-se
- * o dia do diagnóstico; grava-se (com os embriões a congelar) ou "sem
- * embrião". A seguir marca-se a próxima consulta da dadora.
+ * o dia do diagnóstico e o proprietário do embrião; os outros embriões podem
+ * congelar-se (cada um com proprietário e lugar no contentor). Sem nada,
+ * "sem embrião". A seguir marca-se a próxima consulta da dadora.
  */
 export function TransferenciaEmbriao() {
   const t = useT();
@@ -82,26 +95,35 @@ export function TransferenciaEmbriao() {
     queryKey: ["animal", id, "transferencia"],
     queryFn: () => api<{ dadora: Dadora; receptoras: Receptora[] }>(`/animais/${id}/transferencia`),
   });
+  const donos = useOpcoes("proprietarios", true);
+  const contentores = useOpcoes("contentores", true);
   const resumo = useResumo();
   const estadoRepro = useEstadoReprodutivo();
   const [texto, setTexto] = useState("");
   // Receptora a escolher (abre o calendário) e a escolhida (normalmente só uma).
   const [aEscolher, setAEscolher] = useState<Receptora | null>(null);
   const [dataDg, setDataDg] = useState<string | null>(null);
+  const [donoEmbriao, setDonoEmbriao] = useState<number | null>(null);
   const [escolha, setEscolha] = useState<Escolha | null>(null);
-  const [congelados, setCongelados] = useState(0);
+  const [congelados, setCongelados] = useState<Congelado[]>([]);
   const [proxima, setProxima] = useState(false);
 
   const gravar = useMutation({
-    mutationFn: (transferido: boolean) =>
+    mutationFn: () =>
       api(`/animais/${id}/transferencia`, "POST", {
-        transferido,
+        embrioes: escolha ? [{ receptora_id: escolha.receptora.id, data_diagnostico: escolha.data, dono_id: escolha.dono_id }] : [],
         congelados,
-        embrioes: transferido && escolha ? [{ receptora_id: escolha.receptora.id, data_diagnostico: escolha.data }] : [],
       }),
-    onSuccess: (_, transferido) => {
-      for (const k of [["animal"], ["animais"], ["trabalho"], ["dashboard"], ["estadias"]]) queryClient.invalidateQueries({ queryKey: k });
-      notifySuccess(transferido ? t("web.embryo.saved", { name: escolha?.receptora.nome ?? "" }) : t("web.embryo.saved_none"));
+    onSuccess: () => {
+      for (const k of [["animal"], ["animais"], ["trabalho"], ["dashboard"], ["estadias"], ["mapa"], ["embrioes"]])
+        queryClient.invalidateQueries({ queryKey: k });
+      notifySuccess(
+        escolha
+          ? t("web.embryo.saved", { name: escolha.receptora.nome })
+          : congelados.length
+            ? t("web.embryo.saved_frozen", { n: congelados.length })
+            : t("web.embryo.saved_none"),
+      );
       // A seguir, a próxima consulta da dadora.
       setProxima(true);
     },
@@ -140,10 +162,12 @@ export function TransferenciaEmbriao() {
       : "—";
   const abrir = (r: Receptora) => {
     setAEscolher(r);
-    setDataDg(escolha?.receptora.id === r.id ? escolha.data : dayjs().add(DIAS_DG, "day").format(FMT));
+    const mesma = escolha?.receptora.id === r.id;
+    setDataDg(mesma ? escolha.data : dayjs().add(DIAS_DG, "day").format(FMT));
+    setDonoEmbriao(mesma ? escolha.dono_id : dadora.dono_id);
   };
   const confirmarEscolha = () => {
-    if (aEscolher && dataDg) setEscolha({ receptora: aEscolher, data: dataDg });
+    if (aEscolher && dataDg) setEscolha({ receptora: aEscolher, data: dataDg, dono_id: donoEmbriao });
     setAEscolher(null);
   };
   const amanha = dayjs().add(1, "day").startOf("day");
@@ -151,9 +175,19 @@ export function TransferenciaEmbriao() {
     setProxima(false);
     navigate(`/animais/${id}?tab=diario`, { replace: true });
   };
+  const opcoesDonos = (donos.data ?? []).map((d) => ({ value: d.id, label: d.nome }));
+  const opcoesContentores = (contentores.data ?? []).map((c) => ({ value: c.id, label: c.nome }));
+  const nomeDono = (did: number | null) => (donos.data ?? []).find((d) => d.id === did)?.nome ?? "—";
+  const novoCongelado = () =>
+    setCongelados((cs) => [...cs, { ...(cs[cs.length - 1] ?? { contentor_id: null, canister: null, andar: 1 }), dono_id: dadora.dono_id }]);
+  const mudarCongelado = (i: number, x: Partial<Congelado>) => setCongelados((cs) => cs.map((c, j) => (j === i ? { ...c, ...x } : c)));
+  const tirarCongelado = (i: number) => setCongelados((cs) => cs.filter((_, j) => j !== i));
+  const congeladosOk = congelados.every((c) => c.dono_id && c.contentor_id && c.canister);
+  const podeGravar = !!ins && (!!escolha || congelados.length > 0) && congeladosOk;
   const diasTexto = (r: Receptora) => (r.dias_ovulacao === null ? "—" : t("web.embryo.days_ago", { n: r.dias_ovulacao }));
   const semInseminacao = !ins && <Alert type="warning" showIcon title={t("web.embryo.error.no_insemination")} />;
-  const textoEscolha = escolha && t("web.embryo.chosen", { name: escolha.receptora.nome, data: dayjs(escolha.data).format("DD/MM/YYYY") });
+  const textoEscolha =
+    escolha && `${t("web.embryo.chosen", { name: escolha.receptora.nome, data: dayjs(escolha.data).format("DD/MM/YYYY") })} · ${nomeDono(escolha.dono_id)}`;
   const proximaConsulta = <ProximaConsulta animalId={dadora.id} nome={dadora.nome} aberto={proxima} onClose={fecharProxima} />;
 
   if (isMobile)
@@ -193,31 +227,70 @@ export function TransferenciaEmbriao() {
             </List.Item>
           )}
         </List>
-        <List>
-          <List.Item extra={<Stepper min={0} max={50} value={congelados} onChange={(v) => setCongelados(v ?? 0)} />}>{t("web.embryo.frozen")}</List.Item>
+        <List header={`${t("web.embryo.frozen")} (${congelados.length})`}>
+          {congelados.map((c, i) => (
+            <List.Item key={i} extra={<a style={{ color: "var(--adm-color-danger)" }} onClick={() => tirarCongelado(i)}>{t("btn.delete")}</a>}>
+              <div style={{ display: "flex", flexDirection: "column", gap: 8, paddingRight: 8 }}>
+                <SeletorPesquisa<number>
+                  titulo={t("web.dashboard.owner")}
+                  value={c.dono_id}
+                  onChange={(v) => mudarCongelado(i, { dono_id: v })}
+                  opcoes={opcoesDonos}
+                  placeholder={t("web.dashboard.owner")}
+                />
+                <SeletorPesquisa<number>
+                  titulo={t("web.embryo.container")}
+                  value={c.contentor_id}
+                  onChange={(v) => mudarCongelado(i, { contentor_id: v })}
+                  opcoes={opcoesContentores}
+                  placeholder={t("web.embryo.container")}
+                />
+                <Selector
+                  columns={5}
+                  showCheckMark={false}
+                  options={CANISTERS.map((n) => ({ value: n, label: `C${n}` }))}
+                  value={c.canister ? [c.canister] : []}
+                  onChange={(v) => v[0] && mudarCongelado(i, { canister: v[0] })}
+                  style={{ "--padding": "6px 0" } as React.CSSProperties}
+                />
+                <Selector
+                  columns={2}
+                  showCheckMark={false}
+                  options={[1, 2].map((n) => ({ value: n, label: t("web.embryo.floor", { n }) }))}
+                  value={[c.andar]}
+                  onChange={(v) => v[0] && mudarCongelado(i, { andar: v[0] as 1 | 2 })}
+                />
+              </div>
+            </List.Item>
+          ))}
+          <List.Item onClick={novoCongelado} prefix={<PlusOutlined />}>
+            {t("web.embryo.add_frozen")}
+          </List.Item>
         </List>
         <div style={{ padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
           {textoEscolha && <div style={{ color: "#722ed1", fontWeight: 600 }}>{textoEscolha}</div>}
-          <MButton block color="primary" disabled={!escolha || !ins} loading={gravar.isPending && gravar.variables} onClick={() => gravar.mutate(true)}>
+          <MButton block color="primary" disabled={!podeGravar} loading={gravar.isPending} onClick={() => gravar.mutate()}>
             {t("web.embryo.save")}
           </MButton>
-          <MButton
-            block
-            color="danger"
-            fill="outline"
-            disabled={!ins}
-            loading={gravar.isPending && !gravar.variables}
-            onClick={() =>
-              void Dialog.confirm({
-                content: t("web.embryo.none_confirm"),
-                confirmText: t("web.embryo.none"),
-                cancelText: t("web.common.cancel"),
-                onConfirm: () => gravar.mutate(false),
-              })
-            }
-          >
-            {t("web.embryo.none")}
-          </MButton>
+          {!escolha && !congelados.length && (
+            <MButton
+              block
+              color="danger"
+              fill="outline"
+              disabled={!ins}
+              loading={gravar.isPending}
+              onClick={() =>
+                void Dialog.confirm({
+                  content: t("web.embryo.none_confirm"),
+                  confirmText: t("web.embryo.none"),
+                  cancelText: t("web.common.cancel"),
+                  onConfirm: () => gravar.mutate(),
+                })
+              }
+            >
+              {t("web.embryo.none")}
+            </MButton>
+          )}
         </div>
         <div style={{ height: 72 }} />
         <Popup
@@ -228,9 +301,30 @@ export function TransferenciaEmbriao() {
           <div style={{ fontWeight: 600, fontSize: 16 }}>{aEscolher?.nome}</div>
           <div style={{ fontSize: 13, color: "#999", margin: "10px 0 6px" }}>{t("web.embryo.dg_day")}</div>
           <DataCampo value={dataDg} onChange={setDataDg} min={amanha.toDate()} />
-          <MButton block color="primary" disabled={!dataDg} style={{ marginTop: 14 }} onClick={confirmarEscolha}>
+          <div style={{ fontSize: 13, color: "#999", margin: "12px 0 6px" }}>{t("web.embryo.owner")}</div>
+          <SeletorPesquisa<number>
+            titulo={t("web.embryo.owner")}
+            value={donoEmbriao}
+            onChange={(v) => setDonoEmbriao(v ?? null)}
+            opcoes={opcoesDonos}
+            placeholder={t("web.dashboard.owner")}
+          />
+          <MButton block color="primary" disabled={!dataDg || !donoEmbriao} style={{ marginTop: 14 }} onClick={confirmarEscolha}>
             {t("web.embryo.choose")}
           </MButton>
+          {escolha?.receptora.id === aEscolher?.id && (
+            <MButton
+              block
+              fill="none"
+              style={{ marginTop: 6 }}
+              onClick={() => {
+                setEscolha(null);
+                setAEscolher(null);
+              }}
+            >
+              {t("web.embryo.unchoose")}
+            </MButton>
+          )}
         </Popup>
         {proximaConsulta}
       </>
@@ -303,22 +397,74 @@ export function TransferenciaEmbriao() {
           ]}
         />
       </Card>
+      <Card
+        size="small"
+        title={`${t("web.embryo.frozen")} (${congelados.length})`}
+        extra={
+          <Button size="small" icon={<PlusOutlined />} onClick={novoCongelado} disabled={!ins}>
+            {t("web.embryo.add_frozen")}
+          </Button>
+        }
+      >
+        {!congelados.length ? (
+          <Typography.Text type="secondary">{t("web.embryo.frozen_help")}</Typography.Text>
+        ) : (
+          <Flex vertical gap={8}>
+            {congelados.map((c, i) => (
+              <Space key={i} wrap>
+                <Typography.Text type="secondary">#{i + 1}</Typography.Text>
+                <Select
+                  showSearch
+                  optionFilterProp="label"
+                  style={{ width: 220 }}
+                  placeholder={t("web.dashboard.owner")}
+                  value={c.dono_id}
+                  onChange={(v) => mudarCongelado(i, { dono_id: v })}
+                  options={opcoesDonos}
+                />
+                <Select
+                  style={{ width: 140 }}
+                  placeholder={t("web.embryo.container")}
+                  value={c.contentor_id}
+                  onChange={(v) => mudarCongelado(i, { contentor_id: v })}
+                  options={opcoesContentores}
+                />
+                <Select
+                  style={{ width: 100 }}
+                  placeholder="Canister"
+                  value={c.canister}
+                  onChange={(v) => mudarCongelado(i, { canister: v })}
+                  options={CANISTERS.map((n) => ({ value: n, label: `C${n}` }))}
+                />
+                <Segmented
+                  value={c.andar}
+                  onChange={(v) => mudarCongelado(i, { andar: v as 1 | 2 })}
+                  options={[1, 2].map((n) => ({ value: n, label: t("web.embryo.floor", { n }) }))}
+                />
+                <Button type="text" danger icon={<DeleteOutlined />} onClick={() => tirarCongelado(i)} />
+              </Space>
+            ))}
+          </Flex>
+        )}
+      </Card>
       <Card size="small">
         <Flex justify="space-between" align="center" wrap gap={12}>
-          <Space size={16} wrap>
-            {textoEscolha ? <Typography.Text strong style={{ color: "#722ed1" }}>{textoEscolha}</Typography.Text> : <Typography.Text type="secondary">{t("web.embryo.pick_hint")}</Typography.Text>}
-            <Space>
-              <Typography.Text type="secondary">{t("web.embryo.frozen")}</Typography.Text>
-              <InputNumber min={0} max={50} value={congelados} onChange={(v) => setCongelados(v ?? 0)} style={{ width: 80 }} />
-            </Space>
-          </Space>
+          {textoEscolha ? (
+            <Typography.Text strong style={{ color: "#722ed1" }}>
+              {textoEscolha}
+            </Typography.Text>
+          ) : (
+            <Typography.Text type="secondary">{t("web.embryo.pick_hint")}</Typography.Text>
+          )}
           <Space>
-            <Popconfirm title={t("web.embryo.none_confirm")} okText={t("web.embryo.none")} cancelText={t("web.common.cancel")} onConfirm={() => gravar.mutate(false)}>
-              <Button danger disabled={!ins} loading={gravar.isPending && !gravar.variables}>
-                {t("web.embryo.none")}
-              </Button>
-            </Popconfirm>
-            <Button type="primary" disabled={!escolha || !ins} loading={gravar.isPending && gravar.variables} onClick={() => gravar.mutate(true)}>
+            {!escolha && !congelados.length && (
+              <Popconfirm title={t("web.embryo.none_confirm")} okText={t("web.embryo.none")} cancelText={t("web.common.cancel")} onConfirm={() => gravar.mutate()}>
+                <Button danger disabled={!ins} loading={gravar.isPending}>
+                  {t("web.embryo.none")}
+                </Button>
+              </Popconfirm>
+            )}
+            <Button type="primary" disabled={!podeGravar} loading={gravar.isPending} onClick={() => gravar.mutate()}>
               {t("web.embryo.save")}
             </Button>
           </Space>
@@ -328,22 +474,58 @@ export function TransferenciaEmbriao() {
         open={!!aEscolher}
         title={aEscolher?.nome}
         onCancel={() => setAEscolher(null)}
-        onOk={confirmarEscolha}
-        okText={t("web.embryo.choose")}
-        cancelText={t("web.common.cancel")}
-        okButtonProps={{ disabled: !dataDg }}
-        width={400}
+        width={420}
         destroyOnHidden
+        footer={
+          <Flex justify="space-between">
+            {escolha?.receptora.id === aEscolher?.id ? (
+              <Button
+                type="link"
+                danger
+                style={{ paddingInline: 0 }}
+                onClick={() => {
+                  setEscolha(null);
+                  setAEscolher(null);
+                }}
+              >
+                {t("web.embryo.unchoose")}
+              </Button>
+            ) : (
+              <span />
+            )}
+            <Space>
+              <Button onClick={() => setAEscolher(null)}>{t("web.common.cancel")}</Button>
+              <Button type="primary" disabled={!dataDg || !donoEmbriao} onClick={confirmarEscolha}>
+                {t("web.embryo.choose")}
+              </Button>
+            </Space>
+          </Flex>
+        }
       >
-        <Typography.Text type="secondary">{t("web.embryo.dg_day")}</Typography.Text>
-        <DatePicker
-          format={FORMATO_DATA}
-          allowClear={false}
-          style={{ width: "100%", marginTop: 4 }}
-          value={dataDg ? dayjs(dataDg) : null}
-          disabledDate={(d: Dayjs) => d.isBefore(amanha, "day")}
-          onChange={(d) => setDataDg(d ? d.format(FMT) : null)}
-        />
+        <Flex vertical gap={12}>
+          <div>
+            <Typography.Text type="secondary">{t("web.embryo.dg_day")}</Typography.Text>
+            <DatePicker
+              format={FORMATO_DATA}
+              allowClear={false}
+              style={{ width: "100%", marginTop: 4 }}
+              value={dataDg ? dayjs(dataDg) : null}
+              disabledDate={(d: Dayjs) => d.isBefore(amanha, "day")}
+              onChange={(d) => setDataDg(d ? d.format(FMT) : null)}
+            />
+          </div>
+          <div>
+            <Typography.Text type="secondary">{t("web.embryo.owner")}</Typography.Text>
+            <Select
+              showSearch
+              optionFilterProp="label"
+              style={{ width: "100%", marginTop: 4 }}
+              value={donoEmbriao}
+              onChange={(v) => setDonoEmbriao(v ?? null)}
+              options={opcoesDonos}
+            />
+          </div>
+        </Flex>
       </Modal>
       {proximaConsulta}
     </Flex>

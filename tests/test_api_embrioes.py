@@ -34,8 +34,8 @@ def _um(sql, params=()):
 def ctx():
     username = f"{P}{uuid.uuid4().hex[:8]}"
     _um(
-        """INSERT INTO usuarios (username, nome_completo, password_hash, nivel, ativo, must_change_password)
-           VALUES (%s, 'Teste API', %s, 'Gestor', TRUE, FALSE)""",
+        """INSERT INTO usuarios (username, nome_completo, password_hash, nivel, ativo, must_change_password, acesso_faturacao)
+           VALUES (%s, 'Teste API', %s, 'Gestor', TRUE, FALSE, 'editar')""",
         (username, criar_hash_password("segredo123")),
     )
     c = TestClient(app)
@@ -65,19 +65,25 @@ def ctx():
             (f"{P}Rec{n}{uuid.uuid4().hex[:4]}", dono))[0]
         for n in range(2)
     ]
-    yield {"c": c, "mae": mae, "nome_m": nome_m, "pai": nome_g, "dia_ins": dia_ins, "rec": rec}
+    cont = _um("INSERT INTO contentores (codigo, ativo) VALUES (%s, TRUE) RETURNING id", (f"{P}C{uuid.uuid4().hex[:4]}",))[0]
+    outro = _um("INSERT INTO dono (nome, ativo) VALUES (%s, TRUE) RETURNING id", (f"{P}outro{uuid.uuid4().hex[:6]}",))[0]
+    yield {"c": c, "mae": mae, "nome_m": nome_m, "pai": nome_g, "dia_ins": dia_ins, "rec": rec, "cont": cont, "dono": dono, "outro": outro}
     sub = "SELECT id FROM animais WHERE nome LIKE %s"
     for sql in (
         f"DELETE FROM trabalho_diario WHERE animal_id IN ({sub})",
         f"DELETE FROM acompanhamento_inseminacao WHERE animal_id IN ({sub})",
         f"UPDATE inseminacoes SET transferencia_id = NULL WHERE animal_id_egua IN ({sub})",
+        f"UPDATE transferencias_embriao SET embriao_id = NULL WHERE dadora_id IN ({sub})",
+        f"DELETE FROM embrioes WHERE dadora_id IN ({sub})",
         f"DELETE FROM transferencias_embriao WHERE dadora_id IN ({sub})",
         f"DELETE FROM inseminacoes WHERE animal_id_egua IN ({sub})",
         f"DELETE FROM estadias WHERE animal_id IN ({sub})",
     ):
         _um(sql, (f"{P}%",))
     _um("DELETE FROM animais WHERE nome LIKE %s", (f"{P}%",))
-    _um("DELETE FROM dono WHERE id = %s", (dono,))
+    _um("DELETE FROM faturacao_linhas WHERE criado_por = %s", (username,))
+    _um("DELETE FROM contentores WHERE codigo LIKE %s", (f"{P}%",))
+    _um("DELETE FROM dono WHERE id = ANY(%s)", ([dono, outro],))
     _um("DELETE FROM user_sessions WHERE username = %s", (username,))
     _um("DELETE FROM usuarios WHERE username = %s", (username,))
 
@@ -90,16 +96,20 @@ def test_transferir_embriao_para_a_receptora(ctx):
     assert set(rec) <= {r["id"] for r in p["receptoras"]}
 
     dia_dg = date.today() + timedelta(days=6)
-    assert c.post(url, json={"transferido": True, "embrioes": []}).status_code == 422
-    assert c.post(url, json={"transferido": True, "embrioes": [{"receptora_id": mae, "data_diagnostico": dia_dg.isoformat()}]}).status_code == 422
-    r = c.post(url, json={"transferido": True, "congelados": 2, "embrioes": [{"receptora_id": rec[0], "data_diagnostico": dia_dg.isoformat()}]})
+    assert c.post(url, json={"embrioes": [{"receptora_id": mae, "data_diagnostico": dia_dg.isoformat()}]}).status_code == 422
+    congelados = [
+        {"contentor_id": ctx["cont"], "canister": 3, "andar": 1},
+        {"contentor_id": ctx["cont"], "canister": 3, "andar": 2, "dono_id": ctx["outro"]},
+    ]
+    r = c.post(url, json={"congelados": congelados, "embrioes": [{"receptora_id": rec[0], "data_diagnostico": dia_dg.isoformat(), "dono_id": ctx["outro"]}]})
     assert r.status_code == 200, r.text
 
     # Receptora sem entrada: abre-se uma visita (embrião); o embrião fica com a
     # data da inseminação da dadora e o DG no dia escolhido.
     assert _um("SELECT tipo_registo, motivo FROM estadias WHERE animal_id = %s AND data_saida IS NULL", (rec[0],)) == ("visita", "embriao")
-    dia, tid, fresco = _um("SELECT data_inseminacao, transferencia_id, fresco FROM inseminacoes WHERE animal_id_egua = %s", (rec[0],))
-    assert dia == ctx["dia_ins"] and tid is not None and fresco is True
+    dia, tid, fresco, dono = _um("SELECT data_inseminacao, transferencia_id, fresco, dono_id FROM inseminacoes WHERE animal_id_egua = %s", (rec[0],))
+    # O embrião transferido é do proprietário escolhido (não o da dadora).
+    assert dia == ctx["dia_ins"] and tid is not None and fresco is True and dono == ctx["outro"]
     assert _um("SELECT data_tarefa FROM trabalho_diario WHERE animal_id = %s AND tipo = 'diagnostico_gestacao' AND NOT concluida", (rec[0],))[0] == dia_dg
     # A dadora: a transferência fica feita, a inseminação fecha, falta a próxima consulta.
     assert _um("SELECT COUNT(*) FROM trabalho_diario WHERE animal_id = %s AND tipo = 'transferencia_embriao' AND NOT concluida", (mae,))[0] == 0
@@ -117,12 +127,53 @@ def test_transferir_embriao_para_a_receptora(ctx):
     assert tr["receptoras"][0]["data_diagnostico"] == dia_dg.isoformat() and tr["receptoras"][0]["resultado"] == "pendente"
 
 
+    # Os congelados: cada um no seu lugar e com o seu dono; aparecem no contentor.
+    emb = {e["canister"] * 10 + e["andar"]: e for e in c.get("/api/embrioes").json() if e["dadora_id"] == mae}
+    assert emb[31]["proprietario"] and emb[32]["dono_id"] == ctx["outro"] and emb[31]["dono_id"] == ctx["dono"]
+    assert emb[31]["mae"] == ctx["nome_m"] and emb[31]["pai"] == ctx["pai"] and emb[31]["estado"] == "congelado"
+    stock = c.get(f"/api/mapa/contentores/{ctx['cont']}/stock").json()
+    assert {e["id"] for e in stock["embrioes"]} == {emb[31]["id"], emb[32]["id"]}
+    # O contentor com embriões não se apaga.
+    assert c.delete(f"/api/mapa/contentores/{ctx['cont']}").json()["detail"]["code"] == "web.map.error.has_embryos"
+
+    # Inovulação na outra receptora com um congelado: sai do contentor e segue
+    # como transferência (a idade do embrião conta; DG no dia escolhido).
+    url_ino = f"/api/animais/{rec[1]}/inovulacao"
+    assert c.post(url_ino, json={"embriao_id": emb[32]["id"], "data_diagnostico": date.today().isoformat()}).status_code == 422
+    assert c.post(url_ino, json={"embriao_id": emb[32]["id"], "data_diagnostico": dia_dg.isoformat()}).status_code == 200
+    assert c.post(url_ino, json={"embriao_id": emb[32]["id"], "data_diagnostico": dia_dg.isoformat()}).json()["detail"]["code"] == "web.embryo.error.used"
+    dia, dono = _um("SELECT data_inseminacao, dono_id FROM inseminacoes WHERE animal_id_egua = %s", (rec[1],))
+    assert dia == date.today() - (date.today() - ctx["dia_ins"]) and dono == ctx["outro"]
+    assert [e["id"] for e in c.get("/api/embrioes").json() if e["dadora_id"] == mae] == [emb[31]["id"]]
+    assert estado_reprodutivo([rec[1]])[rec[1]]["embriao"] == f"{ctx['nome_m']} × {ctx['pai']}"
+
+
 def test_sem_embriao(ctx):
     c, mae = ctx["c"], ctx["mae"]
     url = f"/api/animais/{mae}/transferencia"
-    assert c.post(url, json={"transferido": False, "embrioes": [{"receptora_id": ctx["rec"][0], "data_diagnostico": "2099-01-01"}]}).status_code == 422
-    assert c.post(url, json={"transferido": False}).status_code == 200
+    assert c.post(url, json={}).status_code == 200
     assert estado_reprodutivo([mae])[mae]["transferencia"]["transferido"] is False
     tr = next(h["transferencia"] for h in c.get(f"/api/animais/{mae}/registos").json()["historico"] if h.get("transferencia"))
     assert tr["transferido"] is False and tr["receptoras"] == []
     assert _um("SELECT COUNT(*) FROM inseminacoes WHERE transferencia_id IS NOT NULL AND animal_id_egua = ANY(%s)", (ctx["rec"],))[0] == 0
+
+
+def test_embrioes_congelados_faturam_embrioes_x_dias(ctx):
+    c, mae = ctx["c"], ctx["mae"]
+    congelados = [{"contentor_id": ctx["cont"], "canister": 1, "andar": 1, "dono_id": ctx["outro"]} for _ in range(2)]
+    assert c.post(f"/api/animais/{mae}/transferencia", json={"congelados": congelados}).status_code == 200
+    hoje = date.today()
+    fim = hoje + timedelta(days=9)  # pode faturar-se para a frente (aluguer de espaço)
+    q = {"inicio": hoje.isoformat(), "fim": fim.isoformat(), "tipo": "embriao", "dono_id": ctx["outro"]}
+    linhas = c.get("/api/faturacao/por-faturar", params=q).json()
+    assert len(linhas) == 2 and all(l["dias"] == 10 and l["quantidade"] == 10 and l["tipo"] == "embriao" for l in linhas)
+    assert linhas[0]["descricao"].startswith(f"Embrião {ctx['nome_m']} × {ctx['pai']}")
+    fatura = {"dono_id": ctx["outro"], "fatura_numero": f"{P}F1", "fatura_data": hoje.isoformat(),
+              "linhas": [{"tipo": "embriao", "ref_id": l["ref_id"], "inicio": l["inicio"], "fim": l["fim"]} for l in linhas]}
+    assert c.post("/api/faturacao/faturar", json={"faturas": [fatura]}).json() == {"linhas": 2}
+    assert c.get("/api/faturacao/por-faturar", params=q).json() == []
+    # Inovulado sai do contentor: conta até esse dia (inclusive).
+    emb = next(e for e in c.get("/api/embrioes").json() if e["dadora_id"] == mae)
+    assert c.post(f"/api/animais/{ctx['rec'][0]}/inovulacao", json={"embriao_id": emb["id"], "data_diagnostico": fim.isoformat()}).status_code == 200
+    depois = {"inicio": (fim + timedelta(days=1)).isoformat(), "fim": (fim + timedelta(days=5)).isoformat(), "tipo": "embriao", "dono_id": ctx["outro"]}
+    assert len(c.get("/api/faturacao/por-faturar", params=depois).json()) == 1

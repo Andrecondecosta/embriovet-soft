@@ -162,7 +162,8 @@ export function ResumoFaturar({
   // ao fim do ano, depois de hoje; conta as palhetas que há hoje). Nesse caso
   // pedem-se de novo as linhas desses lotes no período todo, para as palhetas
   // de cada período baterem certo.
-  const semen = soSemen(selecionadas);
+  // Aluguer de espaço (sémen ou embriões): o resumo pode ir para a frente.
+  const semen = selecionadas.length > 0 && selecionadas.every((l) => l.tipo !== "estadia");
   const nuncaFaturados = useMemo(
     () => new Set(selecionadas.filter((l) => l.tipo === "armazenamento" && l.pode_mudar_inicio).map((l) => l.ref_id)),
     [selecionadas],
@@ -223,7 +224,7 @@ export function ResumoFaturar({
           inicio,
           fim,
           dias,
-          quantidade: l.tipo === "estadia" ? dias : dias * (l.palhetas ?? 0),
+          quantidade: l.tipo === "armazenamento" ? dias * (l.palhetas ?? 0) : dias,
         },
       ];
     });
@@ -317,7 +318,7 @@ export function ResumoFaturar({
           })
           .get(chave)!;
       g.linhas.push(l);
-      if (l.tipo === "estadia") g.dias += nDias(l);
+      if (l.tipo !== "armazenamento") g.dias += nDias(l);
       else g.ds += nDias(l);
     }
     // Cada saída uma vez (o mesmo lote pode ter vários troços pedidos).

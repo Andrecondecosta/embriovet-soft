@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { EscolherSemen } from "./InseminacaoFresca";
+import { Inovulacao } from "./Inovulacao";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import dayjs from "dayjs";
 import { PlusOutlined } from "@ant-design/icons";
@@ -154,7 +155,9 @@ function useTextoTransferencia() {
         ? x.receptoras
             .map((r) => `→ ${r.nome} (${[r.data_diagnostico && `DG ${dayjs(r.data_diagnostico).format("DD/MM")}`, r.resultado && t(`web.animal.result.${r.resultado}`)].filter(Boolean).join(" · ")})`)
             .join(", ")
-        : t("web.embryo.none"),
+        : x.congelados > 0
+          ? t("web.embryo.not_transferred")
+          : t("web.embryo.none"),
       x.garanhao && `${t("label.garanhao")} ${x.garanhao}`,
       x.congelados > 0 && t("web.embryo.n_frozen", { n: x.congelados }),
     ]
@@ -790,7 +793,7 @@ function useLinhasDetalhe() {
     if (h.transferencia) {
       const x = h.transferencia;
       const linhas: [string, ReactNode][] = [[t("label.garanhao"), x.garanhao ?? "—"]];
-      if (!x.transferido) linhas.push([t("web.embryo.embryo"), t("web.embryo.none")]);
+      if (!x.transferido) linhas.push([t("web.embryo.embryo"), t(x.congelados > 0 ? "web.embryo.not_transferred" : "web.embryo.none")]);
       for (const r of x.receptoras)
         linhas.push([
           t("web.embryo.col.recipient"),
@@ -957,6 +960,8 @@ export function RegistoClinico({ animal, onConsulta }: { animal: Animal; onConsu
   const [aberto, setAberto] = useState<Ficha | null>(null);
   // INS: pergunta "fresco ou congelado?".
   const [semen, setSemen] = useState(false);
+  // Receptora: inovulação com um embrião congelado (em vez de inseminar).
+  const [ino, setIno] = useState(false);
   const [detalhe, setDetalhe] = useState<Historico | null>(null);
   const [ultimoAberto, setUltimoAberto] = useState(false);
 
@@ -1306,6 +1311,7 @@ export function RegistoClinico({ animal, onConsulta }: { animal: Animal; onConsu
   // um registo que o tinha). INS pergunta se o sémen é fresco ou congelado.
   const acoes: [string, () => void, boolean, boolean][] = [
     ...(animal.tipo === "egua" ? [["INS", () => setSemen(true), false, false] as [string, () => void, boolean, boolean]] : []),
+    ...(animal.tipo === "receptora" ? [["INO", () => setIno(true), false, false] as [string, () => void, boolean, boolean]] : []),
     ...(dados.OVU ? [["OVU", () => setAberto("OVU"), true, false] as [string, () => void, boolean, boolean]] : []),
     ["DG", () => setAberto("DG"), !!dados.DG, pedeHoje && r.pede.dg],
     ["TX", () => setAberto("TX"), !!dados.TX, false],
@@ -1321,6 +1327,7 @@ export function RegistoClinico({ animal, onConsulta }: { animal: Animal; onConsu
   const extras = (
     <>
       {animal.tipo === "egua" && <EscolherSemen eguaId={animal.id} aberto={semen} onClose={() => setSemen(false)} />}
+      {animal.tipo === "receptora" && <Inovulacao receptoraId={animal.id} nome={animal.nome} aberto={ino} onClose={() => setIno(false)} />}
       {faltaHoje.length > 0 && (
         <Typography.Text type="danger">{t("web.registo.required_today", { o: faltaHoje.join(", ") })}</Typography.Text>
       )}

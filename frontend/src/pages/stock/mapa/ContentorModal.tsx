@@ -37,6 +37,8 @@ import {
 } from "./api";
 import { pct } from "../api";
 import { ContentorMobile } from "./MapaMobile";
+import { BlocoEmbrioes } from "./Embrioes";
+import type { EmbriaoCongelado } from "../../embrioes/api";
 
 export const valido = (l: LoteContentor) => !!l.canister && !!l.andar;
 
@@ -65,6 +67,7 @@ function Interior({ contentor, todos, onClose }: { contentor: Contentor; todos: 
   const inverter = useInverterAndares();
 
   const lotes = data?.lotes ?? [];
+  const embrioes = data?.embrioes ?? [];
   const semLugar = lotes.filter((l) => !valido(l));
 
   // Mudar de andar fecha o formulário de mover (o lote pode já não estar lá).
@@ -86,7 +89,7 @@ function Interior({ contentor, todos, onClose }: { contentor: Contentor; todos: 
     <Space orientation="vertical" size={12} style={{ width: "100%" }}>
       {contentor.descricao && <Typography.Text type="secondary">{contentor.descricao}</Typography.Text>}
 
-      {!lotes.length ? (
+      {!lotes.length && !embrioes.length ? (
         <Typography.Text type="secondary">{t("web.map.no_lots")}</Typography.Text>
       ) : (
         <>
@@ -124,13 +127,19 @@ function Interior({ contentor, todos, onClose }: { contentor: Contentor; todos: 
             />
           )}
 
-          <Tanque lotes={lotes} andar={andar} selecionado={canister} onSelecionar={setCanister} />
+          <Tanque lotes={lotes} embrioes={embrioes} andar={andar} selecionado={canister} onSelecionar={setCanister} />
 
           {canister !== null && (
             <BlocoCanister
               titulo={t("web.map.canister", { n: canister })}
               lotes={lotes.filter((l) => l.canister === canister && l.andar === andar)}
               onMover={setAMover}
+            />
+          )}
+          {canister !== null && (
+            <BlocoEmbrioes
+              titulo={t("web.embryo.in_canister", { n: canister })}
+              embrioes={embrioes.filter((e) => e.canister === canister && e.andar === andar)}
             />
           )}
 
@@ -153,11 +162,14 @@ function Interior({ contentor, todos, onClose }: { contentor: Contentor; todos: 
  *  em círculo; cheios no andar escolhido aparecem na cor da marca. */
 export function Tanque({
   lotes,
+  embrioes = [],
   andar,
   selecionado,
   onSelecionar,
 }: {
   lotes: LoteContentor[];
+  /** Embriões congelados: os canisters com embriões também aparecem. */
+  embrioes?: EmbriaoCongelado[];
   andar: 1 | 2;
   selecionado: number | null;
   onSelecionar: (c: number) => void;
@@ -166,7 +178,7 @@ export function Tanque({
   const isMobile = useIsMobile();
   const { primary_color } = useBrand();
 
-  const { canisters, qtd, nomes } = useMemo(() => {
+  const { canisters, qtd, nomes, nEmb } = useMemo(() => {
     const qtd = new Map<string, number>();
     const nomes = new Map<string, string[]>();
     const set = new Set<number>();
@@ -176,8 +188,14 @@ export function Tanque({
       nomes.set(k, [...(nomes.get(k) ?? []), l.garanhao]);
       set.add(l.canister!);
     }
-    return { canisters: [...set].sort((a, b) => a - b), qtd, nomes };
-  }, [lotes]);
+    const nEmb = new Map<string, number>();
+    for (const e of embrioes) {
+      const k = `${e.canister}-${e.andar}`;
+      nEmb.set(k, (nEmb.get(k) ?? 0) + 1);
+      set.add(e.canister);
+    }
+    return { canisters: [...set].sort((a, b) => a - b), qtd, nomes, nEmb };
+  }, [lotes, embrioes]);
 
   if (!canisters.length) return null;
 
@@ -211,6 +229,7 @@ export function Tanque({
           const k = `${c}-${andar}`;
           const q = qtd.get(k) ?? 0;
           const ns = nomes.get(k) ?? [];
+          const emb = nEmb.get(k) ?? 0;
           const cheio = q > 0;
           const sel = selecionado === c;
           return (
@@ -218,7 +237,7 @@ export function Tanque({
               key={c}
               type="button"
               onClick={() => onSelecionar(c)}
-              title={`C${c} / A${andar}: ${q} ${t("label.straws")}`}
+              title={`C${c} / A${andar}: ${q} ${t("label.straws")}${emb ? ` · ${t("web.embryo.n_embryos", { n: emb })}` : ""}`}
               style={{
                 position: "absolute",
                 left: D / 2 + R * Math.cos(ang),
@@ -270,8 +289,25 @@ export function Tanque({
                     {ns.length === 1 ? ns[0] : t("web.map.lots_count", { count: ns.length })}
                   </span>
                 </>
-              ) : (
+              ) : emb ? null : (
                 <span style={{ width: 6, height: 6, borderRadius: 3, background: "#bfbfbf" }} />
+              )}
+              {/* Embriões congelados nesta célula: marca roxa com quantos. */}
+              {emb > 0 && (
+                <span
+                  style={{
+                    position: cheio ? "absolute" : undefined,
+                    bottom: cheio ? -8 : undefined,
+                    background: "#722ed1",
+                    color: "#fff",
+                    fontSize: 10,
+                    fontWeight: 700,
+                    borderRadius: 999,
+                    padding: "1px 6px",
+                  }}
+                >
+                  {t("web.embryo.badge", { n: emb })}
+                </span>
               )}
             </button>
           );

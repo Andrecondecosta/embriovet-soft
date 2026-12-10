@@ -10,13 +10,16 @@ import { LotesTab } from "./LotesTab";
 import { GaranhoesTab } from "./GaranhoesTab";
 import { TransferenciasTab } from "./transfer/TransferenciasTab";
 import { MapaTab } from "./mapa/MapaTab";
+import { EmbrioesTab } from "./EmbrioesTab";
 
-// Os mesmos 4 separadores de `stock_semen_page.py`, pela mesma ordem.
+// Os mesmos 4 separadores de `stock_semen_page.py`, pela mesma ordem, e os
+// embriões congelados (nos mesmos contentores).
 const TABS = [
   { id: "lotes", label: "web.stock.tab.lotes" },
   { id: "garanhoes", label: "web.stock.tab.garanhoes" },
   { id: "mapa", label: "web.stock.tab.mapa" },
   { id: "transferencias", label: "web.stock.tab.transferencias" },
+  { id: "embrioes", label: "web.embryo.tab" },
 ];
 
 export function StockPage() {
@@ -40,6 +43,8 @@ export function StockPage() {
       <GaranhoesTab />
     ) : id === "mapa" ? (
       <MapaTab />
+    ) : id === "embrioes" ? (
+      <EmbrioesTab />
     ) : (
       <TransferenciasTab />
     );

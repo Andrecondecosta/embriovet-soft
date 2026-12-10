@@ -128,7 +128,7 @@ const totalDias = (linhas: Linha[]) => linhas.reduce((s, l) => s + nDias(l), 0);
 
 // Estadias e Sémen são áreas separadas da Faturação (cada uma com as suas
 // faturas): o endereço é /faturacao/<area>/<separador>.
-const AREAS = { estadias: "estadia", semen: "armazenamento" } as const;
+const AREAS = { estadias: "estadia", semen: "armazenamento", embrioes: "embriao" } as const;
 type Area = keyof typeof AREAS;
 const AreaCtx = createContext<{ area: Area; tipo: TipoFat }>({ area: "estadias", tipo: "estadia" });
 const useArea = () => {
@@ -150,6 +150,7 @@ export function FaturacaoPage() {
   const areas = [
     { value: "estadias", label: t("web.billing.type.estadia") },
     { value: "semen", label: t("web.billing.type.armazenamento") },
+    { value: "embrioes", label: t("web.billing.type.embriao") },
   ];
 
   if (isMobile)
@@ -157,7 +158,7 @@ export function FaturacaoPage() {
       <AreaCtx.Provider value={{ area: a, tipo: AREAS[a] }}>
         <div style={{ padding: "8px 8px 0", background: "#fff" }}>
           <Selector
-            columns={2}
+            columns={3}
             showCheckMark={false}
             value={[a]}
             onChange={(v) => v[0] && navigate(`/faturacao/${v[0]}/${tab}`)}
@@ -183,7 +184,9 @@ export function FaturacaoPage() {
             <Segmented size="large" value={a} onChange={(v) => navigate(`/faturacao/${v}/${tab}`)} options={areas} />
           }
         />
-        <Typography.Paragraph type="secondary">{t(a === "estadias" ? "web.billing.help_stays" : "web.billing.help_semen")}</Typography.Paragraph>
+        <Typography.Paragraph type="secondary">
+          {t(a === "estadias" ? "web.billing.help_stays" : a === "embrioes" ? "web.billing.help_embryos" : "web.billing.help_semen")}
+        </Typography.Paragraph>
         <Tabs
           activeKey={tab}
           onChange={(v) => navigate(`/faturacao/${a}/${v}`)}
@@ -223,7 +226,8 @@ function useRotuloAte() {
 function FiltrosDesktop({ p, children }: { p: ReturnType<typeof usePeriodo>; children?: React.ReactNode }) {
   const t = useT();
   const rotuloAte = useRotuloAte();
-  const semen = useArea().tipo === "armazenamento";
+  // Aluguer de espaço (sémen, embriões): pode ir até ao fim do ano.
+  const semen = useArea().tipo !== "estadia";
   const donos = useOpcoes("proprietarios");
   const ate = desdeInicio(p.periodo);
   return (
@@ -275,7 +279,7 @@ function FiltrosDesktop({ p, children }: { p: ReturnType<typeof usePeriodo>; chi
 function PeriodoMobile({ p }: { p: ReturnType<typeof usePeriodo> }) {
   const t = useT();
   const rotuloAte = useRotuloAte();
-  const semen = useArea().tipo === "armazenamento";
+  const semen = useArea().tipo !== "estadia";
   const opcoes = [
     ...PERIODOS.map((x) => ({ value: x.id, label: t(`web.billing.${x.id}`), de: x.de(), ate: x.ate() })),
     ...ATE(semen).map((x) => ({ value: `ate-${x.id}`, label: rotuloAte(x.id), de: dayjs(INICIO), ate: x.data })),
@@ -864,7 +868,7 @@ function AnosTab() {
   };
   const falta = (c: CelulaAno) =>
     [
-      c.dias > 0 && t("web.billing.stay_days", { count: c.dias }),
+      c.dias > 0 && t(tipo === "embriao" ? "web.billing.embryo_days" : "web.billing.stay_days", { count: c.dias }),
       c.dias_semen > 0 && `${t("web.billing.semen_days", { count: c.dias_semen })} (${t("web.stock.n_lots", { count: c.lotes })})`,
     ]
       .filter(Boolean)
@@ -1005,7 +1009,7 @@ function AtrasoTab() {
   const q = useAtraso();
   const [minimo, setMinimo] = useState<number>(3);
 
-  const de = (l: Atraso) => (tipo === "estadia" ? l.estadia : l.armazenamento);
+  const de = (l: Atraso) => l[tipo] ?? null;
   const conta = (m: number) => (q.data ?? []).filter((l) => escalao(de(l)?.desde) >= m).length;
   const linhas = (q.data ?? []).filter((l) => escalao(de(l)?.desde) >= minimo);
   const ver = (l: Atraso) =>
@@ -1013,7 +1017,13 @@ function AtrasoTab() {
   const rotuloEscalao = (m: number) => t(m === 12 ? "web.billing.over_12" : m === 6 ? "web.billing.over_6" : "web.billing.over_3");
   const meses = (desde: string) => dayjs().diff(dayjs(desde), "month");
   const detalhe = (c: AtrasoTipo) =>
-    `${t("web.billing.days", { count: c.dias })} · ${tipo === "estadia" ? t("web.billing.stays_n", { count: c.itens }) : t("web.stock.n_lots", { count: c.itens })}`;
+    `${t(tipo === "embriao" ? "web.billing.embryo_days" : "web.billing.days", { count: c.dias })} · ${
+      tipo === "estadia"
+        ? t("web.billing.stays_n", { count: c.itens })
+        : tipo === "embriao"
+          ? t("web.embryo.n_embryos", { n: c.itens })
+          : t("web.stock.n_lots", { count: c.itens })
+    }`;
 
   const cartao = (
     <Card size="small" style={{ marginBottom: 12, maxWidth: 560 }}>

@@ -14,6 +14,9 @@ Regras de contagem:
   partir da existência atual, com as saídas datadas — bate sempre certo
   com o stock de hoje. Uma transferência para outro dono cria um lote
   novo desse dono: cada dono paga só os seus dias.
+- Embriões congelados: cada embrião conta os dias no contentor, do dia em
+  que congelou até ao da inovulação (esse dia ainda conta); como o sémen,
+  pode faturar-se para a frente.
 """
 
 from __future__ import annotations
@@ -23,7 +26,7 @@ from datetime import date, datetime, timedelta
 
 from modules.db import get_connection
 
-TIPOS = ("estadia", "armazenamento")
+TIPOS = ("estadia", "armazenamento", "embriao")
 
 
 def _menos(intervalo: tuple[date, date], cobertos: list[tuple[date, date]]) -> list[tuple[date, date]]:
@@ -198,7 +201,42 @@ def _qtd_lote(item: dict, a: date, b: date) -> int:
     return item["atual"] * dias + sum(q * max(0, (min(d, b) - a).days + 1) for d, q in item["saidas"])
 
 
-_QTD = {"estadia": _qtd_estadia, "armazenamento": _qtd_lote}
+# ── Embriões congelados (embriões × dias) ──────────────────────────────────
+
+def _embrioes(cur, inicio: date, fim: date, dono_id: int | None, ids: list[int] | None = None) -> list[dict]:
+    cur.execute(
+        """
+        SELECT b.id, b.dono_id, d.nome, m.nome, b.garanhao, b.data_congelacao, b.data_inovulacao,
+               c.codigo, b.canister, b.andar
+        FROM embrioes b
+        JOIN animais m ON m.id = b.dadora_id
+        LEFT JOIN dono d ON d.id = b.dono_id
+        LEFT JOIN contentores c ON c.id = b.contentor_id
+        WHERE b.data_congelacao <= %(fim)s
+          AND (b.data_inovulacao IS NULL OR b.data_inovulacao >= %(inicio)s)
+          AND (%(dono)s::int IS NULL OR b.dono_id = %(dono)s)
+          AND NOT COALESCE(d.da_clinica, FALSE)
+          AND (%(ids)s::int[] IS NULL OR b.id = ANY(%(ids)s))
+        ORDER BY d.nome, m.nome, b.id
+        """,
+        {"inicio": inicio, "fim": fim, "dono": dono_id, "ids": ids},
+    )
+    itens = []
+    for bid, dono, dono_nome, mae, pai, congelou, inovulou, cont, can, andar in cur.fetchall():
+        a, b = max(congelou, inicio), min(fim, inovulou) if inovulou else fim
+        if a > b:
+            continue
+        itens.append({
+            "tipo": "embriao", "ref_id": bid, "dono_id": dono, "dono_nome": dono_nome,
+            "descricao": f"Embrião {mae} × {pai or '—'} · {cont} · C{can} · A{andar}",
+            "garanhao": pai, "local": f"{cont} · C{can} · A{andar}" if cont else None,
+            "entrada_app": congelou, "saida": inovulou, "limite": (a, b),
+        })
+    return itens
+
+
+_QTD = {"estadia": _qtd_estadia, "armazenamento": _qtd_lote, "embriao": _qtd_estadia}
+_BUSCA = {"estadia": _estadias, "armazenamento": _lotes, "embriao": _embrioes}
 
 
 def _tracos(item: dict, a: date, b: date):
@@ -243,6 +281,9 @@ def por_faturar(inicio: date, fim: date, dono_id: int | None = None, tipo: str |
             if tipo in (None, "armazenamento"):
                 itens = _lotes(cur, inicio, fim, dono_id)
                 out += _linhas(itens, _faturados(cur, "armazenamento", [i["ref_id"] for i in itens]), "armazenamento")
+            if tipo in (None, "embriao"):
+                itens = _embrioes(cur, inicio, fim, dono_id)
+                out += _linhas(itens, _faturados(cur, "embriao", [i["ref_id"] for i in itens]), "embriao")
     return out
 
 
@@ -289,7 +330,7 @@ def faturar(faturas: list[dict], utilizador: str) -> int:
             for f in faturas:
                 for l in f["linhas"]:
                     a, b = l["inicio"], l["fim"]
-                    busca = _estadias if l["tipo"] == "estadia" else _lotes
+                    busca = _BUSCA[l["tipo"]]
                     itens = busca(cur, a, b, None, [l["ref_id"]])
                     if not itens:
                         raise JaFaturado()
@@ -448,7 +489,7 @@ def resumo_anual(desde: int, tipo: str | None = None) -> dict:
 
     with get_connection() as conn:
         with conn.cursor() as cur:
-            for t, busca in (("estadia", _estadias), ("armazenamento", _lotes)):
+            for t, busca in _BUSCA.items():
                 if tipo and t != tipo:
                     continue  # Estadias e Sémen são áreas separadas
                 itens = busca(cur, inicio, hoje, None)
@@ -463,8 +504,8 @@ def resumo_anual(desde: int, tipo: str | None = None) -> dict:
                             if not qtd:
                                 continue
                             c = celula(it["dono_id"], it["dono_nome"], str(ano))
-                            if t == "estadia":
-                                c["dias"] += qtd
+                            if t != "armazenamento":
+                                c["dias"] += qtd  # estadias: dias; embriões: embriões × dias
                                 continue
                             c["pd"] += qtd
                             k = (it["dono_id"], str(ano))
@@ -505,11 +546,11 @@ def em_atraso() -> list[dict]:
     dias_semen: dict = defaultdict(set)
     for l in por_faturar(INICIO_HISTORICO, hoje):
         d = donos.setdefault(l["dono_id"], {"dono_id": l["dono_id"], "dono_nome": l["dono_nome"],
-                                            "estadia": None, "armazenamento": None})
+                                            "estadia": None, "armazenamento": None, "embriao": None})
         c = d[l["tipo"]] = d[l["tipo"]] or {"desde": l["inicio"], "dias": 0, "itens": set()}
         c["desde"] = min(c["desde"], l["inicio"])
         c["itens"].add(l["ref_id"])
-        if l["tipo"] == "estadia":
+        if l["tipo"] != "armazenamento":
             c["dias"] += l["dias"]
         else:
             dias_semen[l["dono_id"]].update(range(l["inicio"].toordinal(), l["fim"].toordinal() + 1))

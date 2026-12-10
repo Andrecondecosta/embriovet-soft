@@ -18,7 +18,7 @@ from modules.repositories import faturacao_repo
 
 router = APIRouter(prefix="/api/faturacao", tags=["faturacao"], dependencies=[Depends(acesso_faturacao)])
 
-Tipo = Literal["estadia", "armazenamento"]
+Tipo = Literal["estadia", "armazenamento", "embriao"]
 
 
 def _erro(http_status: int, code: str, **params):

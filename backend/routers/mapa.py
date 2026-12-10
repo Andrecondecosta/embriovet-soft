@@ -74,7 +74,8 @@ def listar(_user: dict = Depends(get_current_user)):
                 """
                 SELECT c.id, c.codigo, c.descricao, c.x, c.y,
                        COALESCE(SUM(e.existencia_atual), 0)::int AS palhetas,
-                       COUNT(e.id)::int AS lotes
+                       COUNT(e.id)::int AS lotes,
+                       (SELECT COUNT(*) FROM embrioes b WHERE b.contentor_id = c.id AND b.estado = 'congelado')::int AS embrioes
                 FROM contentores c
                 LEFT JOIN estoque_dono e ON e.contentor_id = c.id AND e.existencia_atual > 0
                 WHERE c.ativo = TRUE
@@ -84,7 +85,7 @@ def listar(_user: dict = Depends(get_current_user)):
             rows = cur.fetchall()
     itens = [
         {"id": r[0], "codigo": r[1], "descricao": r[2], "x": int(r[3] or 0), "y": int(r[4] or 0),
-         "palhetas": r[5], "lotes": r[6]}
+         "palhetas": r[5], "lotes": r[6], "embrioes": r[7]}
         for r in rows
     ]
     itens.sort(key=lambda c: chave_natural(c["codigo"]))
@@ -196,6 +197,15 @@ def apagar(cid: int, _user: dict = Depends(get_current_user)):
             palhetas, registos = cur.fetchone()
     if palhetas:
         raise _erro(409, "web.map.error.has_stock", count=int(palhetas))
+    # Embriões congelados também ocupam o contentor (e os inovulados apontam para ele).
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT COUNT(*) FILTER (WHERE estado = 'congelado'), COUNT(*) FROM embrioes WHERE contentor_id = %s", (cid,))
+            congelados, embrioes = cur.fetchone()
+    if congelados:
+        raise _erro(409, "web.map.error.has_embryos", count=int(congelados))
+    if embrioes:
+        raise _erro(409, "web.map.error.has_embryo_history", count=int(embrioes))
     # Lotes vazios (0 palhetas) ainda apontam para o contentor e a BD não
     # deixa apagar (FK RESTRICT). Na app atual dava um erro técnico.
     if registos:
@@ -231,7 +241,11 @@ def stock_contentor(cid: int, _user: dict = Depends(get_current_user)):
             cols = ["id", "garanhao", "dono_id", "proprietario_nome", "canister", "andar", "existencia_atual",
                     "qualidade", "data_embriovet", "origem_externa", "motilidade", "concentracao"]
             lotes = [dict(zip(cols, r)) for r in cur.fetchall()]
-    return {"contentor": c, "lotes": lotes, "palhetas": sum(int(l["existencia_atual"] or 0) for l in lotes)}
+    # Os embriões congelados nas mesmas células (canister / andar).
+    from backend.routers.embrioes import listar_embrioes
+
+    embrioes = listar_embrioes("b.contentor_id = %s AND b.estado = 'congelado'", (cid,))
+    return {"contentor": c, "lotes": lotes, "embrioes": embrioes, "palhetas": sum(int(l["existencia_atual"] or 0) for l in lotes)}
 
 
 @router.post("/contentores/{cid}/inverter-andares")

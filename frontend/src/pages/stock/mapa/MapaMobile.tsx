@@ -6,6 +6,7 @@ import { notifySuccess, useNotifyError } from "../../../components/errors";
 import { Cabecalho, PickerCampo, SeletorPesquisa } from "../../../components/mobile";
 import { CANISTERS } from "../LoteForm";
 import { Tanque, valido } from "./ContentorModal";
+import { BlocoEmbrioes } from "./Embrioes";
 import { baixarInventario } from "./MapaTab";
 import {
   refCurta,
@@ -205,6 +206,7 @@ function InteriorMobile({ contentor, todos, onClose }: { contentor: Contentor; t
     );
 
   const lotes = data.lotes;
+  const embrioes = data.embrioes ?? [];
   const semLugar = lotes.filter((l) => !valido(l));
 
   const confirmarInverter = () =>
@@ -227,7 +229,7 @@ function InteriorMobile({ contentor, todos, onClose }: { contentor: Contentor; t
     <>
       {contentor.descricao && <div style={{ padding: "10px 12px 0", color: "#999" }}>{contentor.descricao}</div>}
 
-      {!lotes.length ? (
+      {!lotes.length && !embrioes.length ? (
         <div style={{ padding: 24, textAlign: "center", color: "#999" }}>{t("web.map.no_lots")}</div>
       ) : (
         <>
@@ -250,13 +252,19 @@ function InteriorMobile({ contentor, todos, onClose }: { contentor: Contentor; t
             </Button>
           </div>
           <div style={{ background: "#fff", padding: "14px 0" }}>
-            <Tanque lotes={lotes} andar={andar} selecionado={canister} onSelecionar={setCanister} />
+            <Tanque lotes={lotes} embrioes={embrioes} andar={andar} selecionado={canister} onSelecionar={setCanister} />
           </div>
           {canister !== null && (
             <ListaLotes
               titulo={t("web.map.canister", { n: canister })}
               lotes={lotes.filter((l) => l.canister === canister && l.andar === andar)}
               onMover={setAMover}
+            />
+          )}
+          {canister !== null && (
+            <BlocoEmbrioes
+              titulo={t("web.embryo.in_canister", { n: canister })}
+              embrioes={embrioes.filter((e) => e.canister === canister && e.andar === andar)}
             />
           )}
           {/* Lotes sem canister/andar aparecem à parte, para se poderem arrumar. */}

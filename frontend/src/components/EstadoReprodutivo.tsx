@@ -24,7 +24,9 @@ export function useEstadoReprodutivo() {
     if (tr)
       return tr.transferido
         ? { texto: t("web.embryo.state.transferred", { data: dataCurta(tr.data) }), cor: "purple" }
-        : { texto: t("web.embryo.state.none", { data: dataCurta(tr.data) }), cor: "default" };
+        : tr.congelados > 0
+          ? { texto: t("web.embryo.state.frozen_n", { n: tr.congelados, data: dataCurta(tr.data) }), cor: "cyan" }
+          : { texto: t("web.embryo.state.none", { data: dataCurta(tr.data) }), cor: "default" };
     const dg = r.ultimo_dg;
     const dgTexto = dg ? `${dg.etapa} ${t(`web.animal.dg_result.${dg.resultado}`)} ${dataCurta(dg.data)}` : null;
     if (r.resultado === "gestacao_confirmada")

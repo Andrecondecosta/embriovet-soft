@@ -1,7 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
 
-export type TipoFat = "estadia" | "armazenamento";
+export type TipoFat = "estadia" | "armazenamento" | "embriao";
 
 /** Uma linha por faturar: uma estadia (dias) ou um lote (palhetas × dias). */
 export interface PorFaturar {
@@ -160,6 +160,7 @@ export interface Atraso {
   dono_nome: string | null;
   estadia: AtrasoTipo | null;
   armazenamento: AtrasoTipo | null;
+  embriao?: AtrasoTipo | null;
 }
 
 export const useAtraso = (ativo = true) =>
