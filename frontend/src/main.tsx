@@ -26,11 +26,19 @@ const queryClient = new QueryClient({
     queries: {
       staleTime: 30_000,
       refetchOnWindowFocus: false,
-      // Erros de permissão/sessão não se resolvem a repetir.
-      retry: (n, err) => !(err instanceof ApiError && err.status < 500) && n < 2,
+      // Sem rede, os pedidos correm na mesma: a API responde com a cópia
+      // guardada no aparelho (e as gravações vão para a fila).
+      networkMode: "always",
+      // Erros de permissão/sessão não se resolvem a repetir; sem rede também não.
+      retry: (n, err) => !(err instanceof ApiError && err.status < 500) && !(err instanceof TypeError) && n < 2,
     },
+    mutations: { networkMode: "always" },
   },
 });
+
+// App instalável e que abre sem rede (public/sw.js guarda os ecrãs no aparelho).
+if ("serviceWorker" in navigator && import.meta.env.PROD)
+  window.addEventListener("load", () => void navigator.serviceWorker.register(`/sw.js?v=${__VERSAO__}`));
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

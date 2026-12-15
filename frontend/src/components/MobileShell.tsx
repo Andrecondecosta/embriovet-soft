@@ -9,6 +9,8 @@ import type { User } from "../api/types";
 import { useT } from "../i18n/I18n";
 import { BrandMark, ProductSignature, useBrand } from "./Brand";
 import { NAV, navDe } from "./Shell";
+import { BarraOffline } from "./BarraOffline";
+import { limparRespostas } from "../offline/db";
 
 // Barra de baixo: só cabem 5 — as 4 primeiras secções do menu do computador,
 // pela mesma ordem; as restantes ficam em "Mais" (também pela mesma ordem).
@@ -49,6 +51,7 @@ export function MobileShell({ user }: { user: User }) {
     try {
       await api("/auth/logout", "POST");
     } finally {
+      await limparRespostas();
       // Recarrega a app do zero: nada da sessão anterior fica em memória
       // (limpar a cache à mão deixava o ecrã igual até recarregar).
       queryClient.clear();
@@ -65,6 +68,7 @@ export function MobileShell({ user }: { user: User }) {
       >
         {titulo}
       </NavBar>
+      <BarraOffline />
 
       <div data-scroll-raiz style={{ flex: 1, overflowY: "auto", WebkitOverflowScrolling: "touch" }}>
         <Outlet />

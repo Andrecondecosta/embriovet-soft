@@ -23,6 +23,8 @@ import { useT } from "../i18n/I18n";
 import { BrandMark, ProductSignature, useBrand } from "./Brand";
 import { useIsMobile } from "./responsive";
 import { MobileShell } from "./MobileShell";
+import { BarraOffline } from "./BarraOffline";
+import { limparRespostas } from "../offline/db";
 
 // Os 7 sítios do menu da app atual (Pedido 7), pela mesma ordem, "Éguas" e "Embriões".
 export const NAV = [
@@ -64,6 +66,9 @@ function DesktopShell({ user }: { user: User }) {
     try {
       await api("/auth/logout", "POST");
     } finally {
+      // Os dados guardados no aparelho são da sessão (a fila do que falta
+      // enviar fica: envia quando a mesma pessoa voltar a entrar).
+      await limparRespostas();
       // Recarrega a app do zero: nada da sessão anterior fica em memória
       // (limpar a cache à mão deixava o ecrã igual até recarregar).
       queryClient.clear();
@@ -172,6 +177,7 @@ function DesktopShell({ user }: { user: User }) {
         </Layout.Header>
 
         <Layout.Content style={{ padding: isMobile ? 8 : 16 }}>
+          <BarraOffline />
           <Outlet />
         </Layout.Content>
       </Layout>

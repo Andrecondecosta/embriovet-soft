@@ -206,13 +206,13 @@ def _concluir_tarefas_animal_hoje(animal_id: int, utilizador: str | None = None)
     sql = """
         UPDATE trabalho_diario
         SET concluida = TRUE,
-            data_conclusao = CURRENT_DATE,
+            data_conclusao = equicore_hoje(),
             concluida_por = %s,
             observacoes_conclusao = 'Concluído via registo clínico'
         WHERE animal_id = %s
           AND concluida = FALSE
-          AND (data_tarefa = CURRENT_DATE
-               OR (data_tarefa < CURRENT_DATE
+          AND (data_tarefa = equicore_hoje()
+               OR (data_tarefa < equicore_hoje()
                    AND tipo IN ('observacao_clinica', 'primeira_observacao', 'verificar_ovulacao')))
           -- Estas fecham-se com a resposta (o DG com o resultado, "Inseminar"
           -- com a inseminação, "Induzir" com a indução), não por haver um registo nesse dia.
@@ -224,12 +224,12 @@ def _concluir_tarefas_animal_hoje(animal_id: int, utilizador: str | None = None)
     adiantada = """
         UPDATE trabalho_diario
         SET concluida = TRUE,
-            data_conclusao = CURRENT_DATE,
+            data_conclusao = equicore_hoje(),
             concluida_por = %s,
             observacoes_conclusao = 'Concluído via registo clínico (antes do dia marcado)'
         WHERE id = (
             SELECT id FROM trabalho_diario
-            WHERE animal_id = %s AND concluida = FALSE AND data_tarefa > CURRENT_DATE
+            WHERE animal_id = %s AND concluida = FALSE AND data_tarefa > equicore_hoje()
               AND tipo IN ('observacao_clinica', 'primeira_observacao')
             ORDER BY data_tarefa, id
             LIMIT 1
@@ -238,7 +238,7 @@ def _concluir_tarefas_animal_hoje(animal_id: int, utilizador: str | None = None)
     quem = (utilizador or "—")[:50]
     with get_connection() as conn:
         cur = conn.cursor()
-        cur.execute(sql + " RETURNING tipo, data_tarefa = CURRENT_DATE", (quem, animal_id))
+        cur.execute(sql + " RETURNING tipo, data_tarefa = equicore_hoje()", (quem, animal_id))
         fechadas = cur.fetchall()
         n = len(fechadas)
         # Uma observação em atraso que se fechou agora não era a de hoje: a

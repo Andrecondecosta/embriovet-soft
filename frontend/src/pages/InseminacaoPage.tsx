@@ -38,7 +38,7 @@ import {
 } from "antd-mobile";
 import { AddOutline } from "antd-mobile-icons";
 
-import { ApiError, api } from "../api/client";
+import { ApiError, api, ficouOffline } from "../api/client";
 import { useT } from "../i18n/I18n";
 import { useIsMobile } from "../components/responsive";
 import { dataCurta } from "../components/csv";
@@ -247,7 +247,8 @@ function useInseminacao() {
         notifySuccess(t("web.insem.updated"));
         navigate("/atividade");
       } else {
-        setConfirmacao(r as Confirmacao);
+        // Sem rede: ficou no aparelho (o aviso já apareceu); limpa para a seguinte.
+        if (!ficouOffline(r)) setConfirmacao(r as Confirmacao);
         setPedidoId(crypto.randomUUID());
         setHora(dayjs().format("HH:mm"));
         setLinhas([]);

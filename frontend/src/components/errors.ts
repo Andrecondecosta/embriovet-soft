@@ -24,6 +24,8 @@ export function useErrorMessage() {
   const t = useT();
   return useCallback(
     (err: unknown) => {
+      // Sem rede e sem cópia no aparelho desse ecrã.
+      if (err instanceof TypeError || (err instanceof ApiError && err.code === "web.offline.needs_network")) return t("web.offline.needs_network");
       if (err instanceof ApiError) {
         if (err.code === "not_authenticated") return t("web.error.session_expired");
         if (err.status < 500 && err.code !== "web.error.generic") return t(err.code, err.params);

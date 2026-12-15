@@ -25,7 +25,7 @@ from pydantic import BaseModel, Field
 from backend.deps import get_current_user
 from backend.routers.consultas import gravou_consulta
 from backend.routers.estadias import estado_reprodutivo
-from modules.db import get_connection
+from modules.db import dia_de_hoje, get_connection
 from modules.repositories.insemination_repo import registar_inseminacao_completa
 
 router = APIRouter(prefix="/api/animais", tags=["embrioes"])
@@ -110,7 +110,7 @@ def pagina(animal_id: int, _user: dict = Depends(get_current_user)):
             linhas = cur.fetchall()
     repro = estado_reprodutivo([r[0] for r in linhas])
     ciclo = dias_receptora([r[0] for r in linhas])
-    hoje = date.today()
+    hoje = dia_de_hoje()
     receptoras = []
     for rid, nome, dono, em_aberto, ultimo, dados, ovulacao in linhas:
         receptoras.append({
@@ -170,7 +170,7 @@ def _entrada_receptora(cur, receptora_id: int, dono_id: int | None, utilizador: 
         return row[0]
     cur.execute(
         """INSERT INTO estadias (tipo_registo, animal_id, dono_id, data_entrada, motivo, estado, criado_por)
-           VALUES ('visita', %s, %s, CURRENT_DATE, 'embriao', 'visitante', %s) RETURNING id""",
+           VALUES ('visita', %s, %s, equicore_hoje(), 'embriao', 'visitante', %s) RETURNING id""",
         (receptora_id, dono_id, utilizador[:50]),
     )
     return cur.fetchone()[0]
@@ -212,7 +212,7 @@ def _embriao_na_receptora(*, receptora: tuple, estadia_id: int, dono_id: int | N
         observacoes=f"Embrião de {mae} × {pai} — {nota}",
         utilizador=utilizador,
     )
-    hoje = date.today()
+    hoje = dia_de_hoje()
     with get_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
@@ -230,7 +230,7 @@ def _embriao_na_receptora(*, receptora: tuple, estadia_id: int, dono_id: int | N
 
 @router.post("/{animal_id:int}/transferencia")
 def transferir(animal_id: int, d: TransferenciaIn, user: dict = Depends(get_current_user)):
-    hoje = date.today()
+    hoje = dia_de_hoje()
     if len({e.receptora_id for e in d.embrioes}) != len(d.embrioes):
         raise _erro(422, "web.embryo.error.same_recipient")
     if any(e.data_diagnostico <= hoje for e in d.embrioes):
@@ -305,7 +305,7 @@ def transferir(animal_id: int, d: TransferenciaIn, user: dict = Depends(get_curr
             # inseminação fecha (o embrião saiu) e falta a próxima consulta.
             nota = "Embrião transferido" if transferido else "Embriões congelados" if d.congelados else "Sem embrião"
             cur.execute(
-                """UPDATE trabalho_diario SET concluida = TRUE, data_conclusao = CURRENT_DATE, concluida_por = %s,
+                """UPDATE trabalho_diario SET concluida = TRUE, data_conclusao = equicore_hoje(), concluida_por = %s,
                           observacoes_conclusao = %s
                    WHERE animal_id = %s AND NOT concluida AND tipo = 'transferencia_embriao'""",
                 (user["username"][:50], nota, animal_id),
@@ -398,7 +398,7 @@ class ReceberIn(BaseModel):
 
 @embrioes_router.post("/receber", status_code=201)
 def receber(d: ReceberIn, user: dict = Depends(get_current_user)):
-    hoje = date.today()
+    hoje = dia_de_hoje()
     entrada = d.data_entrada or hoje
     mae_nome = (d.mae_nome or "").strip() or None
     pai = d.pai_nome.strip()
@@ -448,10 +448,10 @@ class SaidaIn(BaseModel):
 
 @embrioes_router.post("/saida")
 def saida(d: SaidaIn, user: dict = Depends(get_current_user)):
-    dia = d.data or date.today()
+    dia = d.data or dia_de_hoje()
     destino = (d.destino or "").strip() or None
     motivo = (d.motivo or "").strip() or None
-    if dia > date.today():
+    if dia > dia_de_hoje():
         raise _erro(422, "web.embryo.error.dates")
     if d.tipo == "enviado" and not destino:
         raise _erro(422, "web.embryo.error.destination")
@@ -499,7 +499,7 @@ class InovulacaoIn(BaseModel):
 def inovular(receptora_id: int, d: InovulacaoIn, user: dict = Depends(get_current_user)):
     """Inovulação na receptora com um embrião congelado: o embrião sai do
     contentor e segue como uma transferência (DG no dia escolhido)."""
-    hoje = date.today()
+    hoje = dia_de_hoje()
     if d.data_diagnostico <= hoje:
         raise _erro(422, "web.next_visit.error.future")
     with get_connection() as conn:
@@ -574,7 +574,7 @@ def dias_receptora(animal_ids: list[int]) -> dict[int, dict]:
                 (list(ovul),),
             )
             recebeu = dict(cur.fetchall())
-    hoje = date.today()
+    hoje = dia_de_hoje()
     out = {}
     for aid, ov in ovul.items():
         dia = (hoje - ov).days
@@ -596,7 +596,7 @@ def receptoras_sugerir_pg() -> list[dict]:
                 """SELECT a.id, a.nome, d.nome FROM animais a LEFT JOIN dono d ON d.id = a.dono_id
                    WHERE a.tipo = 'receptora' AND a.ativo IS NOT FALSE
                      AND NOT EXISTS (SELECT 1 FROM trabalho_diario t WHERE t.animal_id = a.id AND NOT t.concluida
-                                     AND t.tipo = 'tratamento' AND t.data_tarefa >= CURRENT_DATE)"""
+                                     AND t.tipo = 'tratamento' AND t.data_tarefa >= equicore_hoje())"""
             )
             receptoras = cur.fetchall()
     dias = dias_receptora([r[0] for r in receptoras])

@@ -5,7 +5,7 @@ import { AutoComplete, Button, DatePicker, Flex, Input, InputNumber, Modal, Segm
 import { DeleteOutlined, PlusOutlined } from "@ant-design/icons";
 import { Button as MButton, Input as MInput, List, Popup, Selector, Stepper } from "antd-mobile";
 
-import { api } from "../../api/client";
+import { api, ficouOffline } from "../../api/client";
 import { useT } from "../../i18n/I18n";
 import { useIsMobile } from "../../components/responsive";
 import { notifySuccess, useNotifyError } from "../../components/errors";
@@ -91,7 +91,7 @@ export function ReceberEmbrioes({ aberto, onClose }: { aberto: boolean; onClose:
         dia_embriao: dia,
         embrioes: lugares.map((l) => ({ contentor_id: l.contentor_id!, canister: l.canister!, andar: l.andar })),
       });
-      notifySuccess(t("web.embryo.received", { n: r.recebidos }));
+      if (!ficouOffline(r)) notifySuccess(t("web.embryo.received", { n: r.recebidos }));
       onClose();
     } catch (err) {
       notifyError(err);

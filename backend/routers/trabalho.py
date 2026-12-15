@@ -112,7 +112,7 @@ def concluir(tarefa_id: int, d: ConcluirIn, user: dict = Depends(get_current_use
             cur.execute(
                 """
                 UPDATE trabalho_diario
-                SET concluida = TRUE, data_conclusao = CURRENT_DATE, concluida_por = %s, observacoes_conclusao = %s
+                SET concluida = TRUE, data_conclusao = equicore_hoje(), concluida_por = %s, observacoes_conclusao = %s
                 WHERE id = %s AND concluida = FALSE
                 """,
                 (user["username"][:50], (d.observacoes or "").strip() or None, tarefa_id),
@@ -133,7 +133,7 @@ def cancelar(tarefa_id: int, user: dict = Depends(get_current_user)):
             cur.execute(
                 """
                 UPDATE trabalho_diario
-                SET concluida = TRUE, cancelada = TRUE, data_conclusao = CURRENT_DATE, concluida_por = %s
+                SET concluida = TRUE, cancelada = TRUE, data_conclusao = equicore_hoje(), concluida_por = %s
                 WHERE id = %s AND concluida = FALSE
                 """,
                 (user["username"][:50], tarefa_id),

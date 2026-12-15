@@ -18,7 +18,8 @@ from fastapi.staticfiles import StaticFiles
 
 from backend.config import FRONTEND_DIST, IS_RENDER
 from backend.deps import pode_escrever
-from backend.routers import animais, auth, consultas, embrioes, localizacao, registo_clinico, dashboard, definicoes, estadias, faturacao, importar, inseminacoes, relatorios, trabalho, mapa, opcoes, owners, public, stock, transferencias
+from backend.offline import pedidos_offline
+from backend.routers import animais, auth, consultas, embrioes, offline_pacote, localizacao, registo_clinico, dashboard, definicoes, estadias, faturacao, importar, inseminacoes, relatorios, trabalho, mapa, opcoes, owners, public, stock, transferencias
 
 # A documentação da API só fora do Render (em produção não fica pública).
 _DOCS = not IS_RENDER
@@ -29,6 +30,10 @@ app = FastAPI(
     openapi_url="/api/openapi.json" if _DOCS else None,
 )
 
+
+# Gravações feitas offline: sem duplicados e com o dia em que foram feitas
+# (backend/offline.py). Vem antes da compressão (lê a resposta por comprimir).
+app.middleware("http")(pedidos_offline)
 
 # Comprime as respostas (o JavaScript da app passa de ~1 MB para ~300 KB):
 # abre mais depressa em ligações lentas (rede móvel, campo).
@@ -72,6 +77,7 @@ app.include_router(registo_clinico.router, dependencies=ESCRITA)
 app.include_router(consultas.router, dependencies=ESCRITA)
 app.include_router(embrioes.router, dependencies=ESCRITA)
 app.include_router(embrioes.embrioes_router, dependencies=ESCRITA)
+app.include_router(offline_pacote.router, dependencies=ESCRITA)
 app.include_router(localizacao.router, dependencies=ESCRITA)
 app.include_router(inseminacoes.router, dependencies=ESCRITA)
 app.include_router(importar.router, dependencies=ESCRITA)
@@ -84,6 +90,8 @@ def health():
     return {"ok": True}
 
 
+SEMPRE_DA_REDE = {"sw.js", "manifest.webmanifest", ".vite/manifest.json", "index.html"}
+
 if FRONTEND_DIST.is_dir():
     app.mount("/assets", StaticFiles(directory=FRONTEND_DIST / "assets"), name="assets")
 
@@ -93,5 +101,9 @@ if FRONTEND_DIST.is_dir():
         # da navegação no browser.
         ficheiro = FRONTEND_DIST / path
         if path and ficheiro.is_file() and FRONTEND_DIST in ficheiro.resolve().parents:
+            # O service worker e a lista dos ficheiros têm de vir sempre da
+            # rede (senão o aparelho não apanha as versões novas da app).
+            if path in SEMPRE_DA_REDE:
+                return FileResponse(ficheiro, headers={"Cache-Control": "no-cache"})
             return FileResponse(ficheiro)
-        return FileResponse(FRONTEND_DIST / "index.html")
+        return FileResponse(FRONTEND_DIST / "index.html", headers={"Cache-Control": "no-cache"})

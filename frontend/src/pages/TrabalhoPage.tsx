@@ -21,6 +21,7 @@ import {
 } from "antd-mobile";
 
 import { api } from "../api/client";
+import { useOffline } from "../offline/fila";
 import { useT } from "../i18n/I18n";
 import { useUser } from "../components/User";
 import { useBrand } from "../components/Brand";
@@ -245,9 +246,13 @@ function useTrabalho() {
     (tipoSel === "tratamentos" && x.tipo === "tratamento") ||
     (tipoSel === "consultas" && CONSULTAS.has(x.tipo)) ||
     (tipoSel === "urgentes" && etiquetas(x, t).cor === "vermelho");
+  // Tarefas concluídas/canceladas sem rede (na fila do aparelho) já não aparecem.
+  const { fila } = useOffline();
+  const naFila = new Set(fila.map((i) => /^\/trabalho\/(\d+)\/(concluir|cancelar)$/.exec(i.caminho)?.[1]).filter(Boolean).map(Number));
   const filtrar = (lista: Tarefa[]) =>
     lista.filter(
       (x) =>
+        !naFila.has(x.tarefa_id) &&
         (!minhas || x.utilizador === user.username) &&
         (!dono || x.dono === dono) &&
         doTipo(x) &&

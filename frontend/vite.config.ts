@@ -6,6 +6,10 @@ import react from "@vitejs/plugin-react";
 // sessão funciona sem CORS).
 export default defineConfig({
   plugins: [react()],
+  // Versão desta compilação: o service worker (public/sw.js) instala de novo
+  // os ecrãs quando muda, e usa o manifesto para saber todos os ficheiros.
+  define: { __VERSAO__: JSON.stringify(Date.now().toString(36)) },
+  build: { manifest: true },
   server: {
     port: 5180,
     strictPort: true,

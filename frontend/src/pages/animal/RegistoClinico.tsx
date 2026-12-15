@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { EscolherSemen } from "./InseminacaoFresca";
+import { useOffline } from "../../offline/fila";
 import { Inovulacao } from "./Inovulacao";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import dayjs from "dayjs";
@@ -973,6 +974,35 @@ function useResumoLinha() {
           .join(" · ") || t("web.common.none");
 }
 
+/** O que se gravou nesta égua sem rede e ainda está no aparelho por enviar. */
+function PorEnviar({ animalId }: { animalId: number }) {
+  const t = useT();
+  const isMobile = useIsMobile();
+  const { fila } = useOffline();
+  const meus = fila.filter((i) => i.caminho.startsWith(`/animais/${animalId}/`));
+  if (!meus.length) return null;
+  const linhas = meus.map((i) => `${dayjs(i.criadoEm).format("DD/MM HH:mm")} · ${t(i.rotulo)}${i.erro ? ` — ${t(i.erro.code, i.erro.params)}` : ""}`);
+  if (isMobile)
+    return (
+      <div style={{ background: "#fffbe6", padding: "8px 12px", fontSize: 13 }}>
+        <b>{t("web.offline.pending_here", { n: meus.length })}</b>
+        {linhas.map((l) => (
+          <div key={l}>{l}</div>
+        ))}
+      </div>
+    );
+  return (
+    <Alert
+      type="warning"
+      showIcon
+      title={t("web.offline.pending_here", { n: meus.length })}
+      description={linhas.map((l) => (
+        <div key={l}>{l}</div>
+      ))}
+    />
+  );
+}
+
 // ── Diário clínico ──────────────────────────────────────────────────────────
 
 /** Houve ovulação neste exame (OV num folículo, ou o antigo OVU "sim")? */
@@ -1103,6 +1133,7 @@ export function RegistoClinico({ animal, onConsulta }: { animal: Animal; onConsu
               <span style={{ fontSize: 13, color: "#666" }}>{identificacao}</span>
             </List.Item>
           </List>
+          <PorEnviar animalId={animal.id} />
           <Cabecalho>{todos ? t("web.registo.all_records") : t("web.registo.last_n", { n: 5 })}</Cabecalho>
           <List>
             {!ultimos.length ? (
@@ -1193,6 +1224,7 @@ export function RegistoClinico({ animal, onConsulta }: { animal: Animal; onConsu
     });
     return (
       <Flex vertical gap={12}>
+        <PorEnviar animalId={animal.id} />
         <Flex justify="space-between" align="center" gap={12} wrap>
           <Typography.Text type="secondary">{identificacao}</Typography.Text>
           {r.estadia_ativa ? (

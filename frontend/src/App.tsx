@@ -13,6 +13,7 @@ import frFR from "antd/locale/fr_FR";
 import deDE from "antd/locale/de_DE";
 
 import { api, setUnauthorizedHandler } from "./api/client";
+import { definirUtilizador, iniciarOffline } from "./offline/fila";
 import { criarTema } from "./theme";
 import { veFaturacao, type PublicSettings, type User } from "./api/types";
 import { I18nProvider } from "./i18n/I18n";
@@ -96,7 +97,11 @@ export function App() {
   useEffect(() => {
     // Sessão expirada a meio: volta ao login sem recarregar a página.
     setUnauthorizedHandler(() => queryClient.setQueryData(["me"], null));
+    // Trabalho offline: fila por enviar, envio automático e pacote do campo.
+    void iniciarOffline(queryClient);
   }, [queryClient]);
+  // Cada pessoa só envia o que ela própria fez sem rede.
+  useEffect(() => definirUtilizador(me.data?.username ?? null), [me.data?.username]);
 
   useEffect(() => {
     if (settings.data) {

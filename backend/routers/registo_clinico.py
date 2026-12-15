@@ -26,7 +26,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 from backend.deps import get_current_user
 from backend.serial import valor
-from modules.db import get_connection
+from modules.db import dia_de_hoje, get_connection
 from backend.routers.consultas import gravou_consulta
 from modules.pages.animal_page import _carregar_animal, _concluir_tarefas_animal_hoje, _obter_estadia_activa
 from modules.repositories.audit_repo import auditar_apagadas
@@ -439,7 +439,7 @@ def _pede(animal_id: int) -> dict:
                 """
                 SELECT DISTINCT tipo FROM trabalho_diario
                 WHERE animal_id = %s AND concluida = FALSE
-                  AND (data_tarefa = CURRENT_DATE OR (data_tarefa < CURRENT_DATE AND tipo = ANY(%s)))
+                  AND (data_tarefa = equicore_hoje() OR (data_tarefa < equicore_hoje() AND tipo = ANY(%s)))
                 """,
                 (animal_id, list(TAREFAS_OVULACAO)),
             )
@@ -467,7 +467,7 @@ def _guardar_opcoes(cur, t: Tratamento | None):
 
 
 def _urgencia(dia: date) -> str:
-    falta = (dia - date.today()).days
+    falta = (dia - dia_de_hoje()).days
     return "hoje" if falta <= 0 else "amanha" if falta == 1 else "observacao"
 
 
@@ -619,7 +619,7 @@ def criar(animal_id: int, d: RegistoIn, user: dict = Depends(get_current_user)):
                 # verificar amanhã, até se marcar OV (é a ovulação que abre
                 # o passo seguinte — diagnóstico, transferência ou sem efeito).
                 if pede["ovulacao"] and not _ovulou(dados):
-                    amanha = date.today() + timedelta(days=1)
+                    amanha = dia_de_hoje() + timedelta(days=1)
                     cur.execute(
                         """SELECT 1 FROM trabalho_diario WHERE animal_id = %s AND NOT concluida
                            AND tipo = 'verificar_ovulacao' AND data_tarefa >= %s""",
@@ -633,9 +633,9 @@ def criar(animal_id: int, d: RegistoIn, user: dict = Depends(get_current_user)):
                 # Viu-se a ovulação: os "Verificar ovulação" marcados para a frente já não são precisos.
                 if _ovulou(dados):
                     cur.execute(
-                        """UPDATE trabalho_diario SET concluida = TRUE, data_conclusao = CURRENT_DATE, concluida_por = %s,
+                        """UPDATE trabalho_diario SET concluida = TRUE, data_conclusao = equicore_hoje(), concluida_por = %s,
                                   observacoes_conclusao = 'Ovulação vista'
-                           WHERE animal_id = %s AND NOT concluida AND tipo = 'verificar_ovulacao' AND data_tarefa > CURRENT_DATE""",
+                           WHERE animal_id = %s AND NOT concluida AND tipo = 'verificar_ovulacao' AND data_tarefa > equicore_hoje()""",
                         (user["username"][:50], animal_id),
                     )
                 if t and t.inducao:
@@ -657,7 +657,7 @@ def criar(animal_id: int, d: RegistoIn, user: dict = Depends(get_current_user)):
                     else:
                         # A indução marcada fez-se agora: fecha o "Induzir".
                         cur.execute(
-                            """UPDATE trabalho_diario SET concluida = TRUE, data_conclusao = CURRENT_DATE, concluida_por = %s,
+                            """UPDATE trabalho_diario SET concluida = TRUE, data_conclusao = equicore_hoje(), concluida_por = %s,
                                       observacoes_conclusao = 'Induzida'
                                WHERE animal_id = %s AND concluida = FALSE AND tipo = 'induzir'""",
                             (user["username"][:50], animal_id),
@@ -683,7 +683,7 @@ def criar(animal_id: int, d: RegistoIn, user: dict = Depends(get_current_user)):
                     cur.execute(
                         """UPDATE trabalho_diario SET data_tarefa = %s, motivo = %s
                            WHERE id = (SELECT id FROM trabalho_diario WHERE animal_id = %s AND concluida = FALSE
-                                       AND tipo = 'inseminar' AND data_tarefa >= CURRENT_DATE ORDER BY id DESC LIMIT 1)
+                                       AND tipo = 'inseminar' AND data_tarefa >= equicore_hoje() ORDER BY id DESC LIMIT 1)
                            RETURNING id""",
                         (dia_inseminar, motivo_ins[:500], animal_id),
                     )
@@ -703,7 +703,7 @@ def criar(animal_id: int, d: RegistoIn, user: dict = Depends(get_current_user)):
                 cur.execute(
                     """
                     UPDATE trabalho_diario SET urgencia = 'urgente'
-                    WHERE id = (SELECT id FROM trabalho_diario WHERE animal_id = %s AND concluida = FALSE AND data_tarefa >= CURRENT_DATE
+                    WHERE id = (SELECT id FROM trabalho_diario WHERE animal_id = %s AND concluida = FALSE AND data_tarefa >= equicore_hoje()
                                 ORDER BY data_tarefa, id LIMIT 1)
                     """,
                     (animal_id,),

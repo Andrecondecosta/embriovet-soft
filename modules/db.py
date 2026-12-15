@@ -10,6 +10,7 @@ import logging
 import time
 import datetime as dt
 from contextlib import contextmanager
+from contextvars import ContextVar
 from urllib.parse import urlparse, parse_qs, urlencode, urlunparse
 
 import numpy as np
@@ -191,6 +192,27 @@ def _preparar_fuso(conn) -> None:
         conn.commit()
 
 
+# "Hoje" de um pedido: uma gravação feita offline e enviada mais tarde traz o
+# dia em que foi feita (backend/offline.py). As regras que dependem de hoje
+# usam `dia_de_hoje()` no Python e `equicore_hoje()` no SQL (migração 055).
+HOJE: ContextVar[dt.date | None] = ContextVar("equicore_hoje", default=None)
+_HOJE_LIGACAO: dict[int, str] = {}
+
+
+def dia_de_hoje() -> dt.date:
+    return HOJE.get() or dt.date.today()
+
+
+def _preparar_hoje(conn) -> None:
+    valor = HOJE.get().isoformat() if HOJE.get() else ""
+    if _HOJE_LIGACAO.get(id(conn)) == valor:
+        return
+    with conn.cursor() as cur:
+        cur.execute("SELECT set_config('equicore.hoje', %s, false)", (valor,))
+    conn.commit()
+    _HOJE_LIGACAO[id(conn)] = valor
+
+
 @contextmanager
 def get_connection():
     """Context manager para gestão segura de conexões."""
@@ -199,6 +221,7 @@ def get_connection():
     try:
         conn = _obter_ligacao_valida(pool)
         _preparar_fuso(conn)
+        _preparar_hoje(conn)
         yield conn
     except Exception as e:
         # Se a ligação morreu a meio, o rollback também falha — não pode
@@ -215,6 +238,7 @@ def get_connection():
         if conn:
             if conn.closed:
                 _ultimo_uso.pop(id(conn), None)
+                _HOJE_LIGACAO.pop(id(conn), None)
             else:
                 _ultimo_uso[id(conn)] = time.monotonic()
             pool.putconn(conn, close=bool(conn.closed))

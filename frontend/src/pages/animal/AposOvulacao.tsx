@@ -4,7 +4,7 @@ import dayjs, { type Dayjs } from "dayjs";
 import { Alert, Button, DatePicker, Flex, Modal, Segmented, Typography } from "antd";
 import { Button as MButton, Popup, Selector } from "antd-mobile";
 
-import { api } from "../../api/client";
+import { api, ficouOffline } from "../../api/client";
 import { useT } from "../../i18n/I18n";
 import { useIsMobile } from "../../components/responsive";
 import { notifySuccess, useNotifyError } from "../../components/errors";
@@ -60,7 +60,8 @@ export function AposOvulacao({
     mutationFn: () => api<{ data: string }>(`/animais/${animalId}/apos-ovulacao`, "POST", { decisao, data, ovulacao }),
     onSuccess: (r) => {
       for (const k of [["animal", animalId], ["trabalho"], ["dashboard"], ["animais"]]) queryClient.invalidateQueries({ queryKey: k });
-      notifySuccess(t("web.ovulation.saved", { what: decisao === "sem_efeito" ? "PG" : t(`web.ovulation.${decisao}`), data: dayjs(r.data).format("DD/MM/YYYY") }));
+      if (!ficouOffline(r))
+        notifySuccess(t("web.ovulation.saved", { what: decisao === "sem_efeito" ? "PG" : t(`web.ovulation.${decisao}`), data: dayjs(r.data).format("DD/MM/YYYY") }));
       onClose(true);
     },
     onError: notifyError,

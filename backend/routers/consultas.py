@@ -16,7 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from backend.deps import get_current_user, require_nivel
-from modules.db import get_connection
+from modules.db import dia_de_hoje, get_connection
 from modules.pages.animal_page import _obter_estadia_activa
 
 router = APIRouter(prefix="/api/animais", tags=["consultas"])
@@ -30,7 +30,7 @@ def _erro(http_status: int, chave: str, **params):
 
 
 def _urgencia(dia: date) -> str:
-    falta = (dia - date.today()).days
+    falta = (dia - dia_de_hoje()).days
     return "hoje" if falta <= 0 else "amanha" if falta == 1 else "observacao"
 
 
@@ -50,7 +50,7 @@ def _marcada(cur, animal_id: int):
     cur.execute(
         """
         SELECT id, data_tarefa, motivo FROM trabalho_diario
-        WHERE animal_id = %s AND concluida = FALSE AND tipo = 'observacao_clinica' AND data_tarefa >= CURRENT_DATE
+        WHERE animal_id = %s AND concluida = FALSE AND tipo = 'observacao_clinica' AND data_tarefa >= equicore_hoje()
         ORDER BY data_tarefa, id LIMIT 1
         """,
         (animal_id,),
@@ -62,7 +62,7 @@ def _inseminar(cur, animal_id: int):
     """A tarefa "Inseminar" por fazer (hoje ou à frente), se houver."""
     cur.execute(
         """SELECT id, data_tarefa, motivo FROM trabalho_diario
-           WHERE animal_id = %s AND NOT concluida AND tipo = 'inseminar' AND data_tarefa >= CURRENT_DATE
+           WHERE animal_id = %s AND NOT concluida AND tipo = 'inseminar' AND data_tarefa >= equicore_hoje()
            ORDER BY data_tarefa, id LIMIT 1""",
         (animal_id,),
     )
@@ -75,9 +75,9 @@ def _so_esta(cur, animal_id: int, dia: date, utilizador: str, manter_id: int | N
     marcou-se outro dia). Fica a do dia escolhido (mesmo que seja amanhã).
     DG, tratamentos e inseminações não mexem."""
     cur.execute(
-        """UPDATE trabalho_diario SET concluida = TRUE, cancelada = TRUE, data_conclusao = CURRENT_DATE, concluida_por = %s,
+        """UPDATE trabalho_diario SET concluida = TRUE, cancelada = TRUE, data_conclusao = equicore_hoje(), concluida_por = %s,
                   observacoes_conclusao = 'Substituída pela próxima consulta marcada'
-           WHERE animal_id = %s AND NOT concluida AND data_tarefa > CURRENT_DATE AND data_tarefa <> %s
+           WHERE animal_id = %s AND NOT concluida AND data_tarefa > equicore_hoje() AND data_tarefa <> %s
              AND tipo IN %s AND id IS DISTINCT FROM %s""",
         (utilizador[:50], animal_id, dia, TIPOS_CONSULTA, manter_id),
     )
@@ -108,7 +108,7 @@ def estado(animal_id: int, user: dict = Depends(get_current_user)):
             cur.execute(
                 """
                 SELECT tipo, data_tarefa, motivo FROM trabalho_diario
-                WHERE animal_id = %s AND concluida = FALSE AND data_tarefa >= CURRENT_DATE AND tipo NOT IN %s
+                WHERE animal_id = %s AND concluida = FALSE AND data_tarefa >= equicore_hoje() AND tipo NOT IN %s
                 ORDER BY data_tarefa, id LIMIT 10
                 """,
                 (animal_id, TIPOS_CONSULTA),
@@ -138,7 +138,7 @@ class MarcarIn(BaseModel):
 
 @router.put("/{animal_id:int}/proxima-consulta")
 def marcar(animal_id: int, d: MarcarIn, user: dict = Depends(get_current_user)):
-    if d.data <= date.today():
+    if d.data <= dia_de_hoje():
         raise _erro(422, "web.next_visit.error.future")
     obs = (d.observacoes or "").strip()
     motivo = f"Próxima consulta: {obs}" if obs else "Próxima consulta"
@@ -185,7 +185,7 @@ def terminar(animal_id: int, d: TerminarIn, user: dict = Depends(require_nivel("
             cur.execute(
                 """
                 UPDATE trabalho_diario
-                SET concluida = TRUE, cancelada = TRUE, data_conclusao = CURRENT_DATE, concluida_por = %s,
+                SET concluida = TRUE, cancelada = TRUE, data_conclusao = equicore_hoje(), concluida_por = %s,
                     observacoes_conclusao = 'Consultas terminadas'
                 WHERE animal_id = %s AND concluida = FALSE AND tipo IN %s
                 """,
@@ -212,7 +212,7 @@ def sem_proxima() -> list[dict]:
                 WHERE a.falta_proxima_consulta AND a.ativo IS NOT FALSE
                   AND NOT EXISTS (
                       SELECT 1 FROM trabalho_diario t
-                      WHERE t.animal_id = a.id AND t.concluida = FALSE AND t.tipo = 'observacao_clinica' AND t.data_tarefa >= CURRENT_DATE
+                      WHERE t.animal_id = a.id AND t.concluida = FALSE AND t.tipo = 'observacao_clinica' AND t.data_tarefa >= equicore_hoje()
                   )
                 ORDER BY LOWER(a.nome)
                 """
@@ -228,7 +228,7 @@ class InseminacaoIn(BaseModel):
 def inseminacao_como_proxima(animal_id: int, d: InseminacaoIn, user: dict = Depends(get_current_user)):
     """A inseminação marcada é a próxima consulta: muda-se o dia dela (se
     for preciso) e não se marca outra consulta."""
-    if d.data < date.today():
+    if d.data < dia_de_hoje():
         raise _erro(422, "web.next_visit.error.past")
     with get_connection() as conn:
         with conn.cursor() as cur:
@@ -265,7 +265,7 @@ class AposOvulacaoIn(BaseModel):
 
 @router.post("/{animal_id:int}/apos-ovulacao")
 def apos_ovulacao(animal_id: int, d: AposOvulacaoIn, user: dict = Depends(get_current_user)):
-    hoje = date.today()
+    hoje = dia_de_hoje()
     ovulacao = d.ovulacao or hoje
     if d.decisao == "sem_efeito":
         dia = hoje + timedelta(days=DIAS_PG_SEM_EFEITO)
@@ -289,7 +289,7 @@ def apos_ovulacao(animal_id: int, d: AposOvulacaoIn, user: dict = Depends(get_cu
                 cur.execute(
                     """UPDATE trabalho_diario SET data_tarefa = %s, motivo = %s, urgencia = %s, utilizador = %s
                        WHERE id = (SELECT id FROM trabalho_diario WHERE animal_id = %s AND NOT concluida AND tipo = %s
-                                   AND data_tarefa >= CURRENT_DATE ORDER BY data_tarefa, id LIMIT 1)
+                                   AND data_tarefa >= equicore_hoje() ORDER BY data_tarefa, id LIMIT 1)
                        RETURNING id""",
                     (dia, motivo, _urgencia(dia), user["username"][:50], animal_id, tipo),
                 )
