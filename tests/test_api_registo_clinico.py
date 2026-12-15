@@ -598,9 +598,9 @@ def test_receptora_inducao_pede_verificar_ovulacao_e_dia_do_ciclo(ctx):
     c, aid = ctx["c"], ctx["animal"](tipo="receptora")
     agora = datetime.now().replace(second=0, microsecond=0)
     assert c.post(f"/api/animais/{aid}/registos", json=_registo(TX={"inducao": {"data": agora.isoformat(), "produto": "hCG"}})).status_code == 201
-    # Na receptora não se insemina: no dia a seguir, "Verificar ovulação".
+    # Na receptora não se insemina: 48 h depois, "Verificar ovulação".
     tarefas = _todas("SELECT tipo, data_tarefa FROM trabalho_diario WHERE animal_id = %s AND NOT concluida AND tipo IN ('inseminar', 'verificar_ovulacao')", (aid,))
-    assert tarefas == [("verificar_ovulacao", (agora + timedelta(hours=24)).date())]
+    assert tarefas == [("verificar_ovulacao", (agora + timedelta(hours=48)).date())]
 
     # OV = D0. Dia do ciclo nas Éguas e na próxima consulta; TE de D4 a D9.
     _exec("UPDATE trabalho_diario SET data_tarefa = CURRENT_DATE WHERE animal_id = %s AND tipo = 'verificar_ovulacao'", (aid,))

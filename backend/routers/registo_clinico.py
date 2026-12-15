@@ -41,6 +41,8 @@ LIQUIDO = ("0", "<2 cm", "+", "++", "+++")
 CERVIX = ("1 · fechado", "2 · intermédio", "3 · aberto")
 # Tarefas de hoje que obrigam a responder no registo (o registo fecha-as).
 TAREFAS_OVULACAO = ("verificar_ovulacao",)
+# Receptora induzida: a ovulação verifica-se 48 h depois (não se insemina).
+HORAS_VER_OVULACAO_RECEPTORA = 48
 TAREFAS_DG = ("diagnostico_gestacao", "confirmacao_gestacao", "segunda_confirmacao")
 # PG numa égua inseminada há menos disto (e ainda sem DG) pede confirmação.
 DIAS_PG_INSEMINADA = 45
@@ -652,16 +654,17 @@ def criar(animal_id: int, d: RegistoIn, user: dict = Depends(get_current_user)):
                         )
                     if receptora:
                         # Receptora: a indução sincroniza a ovulação (não se
-                        # insemina) — no dia a seguir, "Verificar ovulação"
+                        # insemina) — 48 h depois, "Verificar ovulação"
                         # (repete-se até haver OV, que é o D0 dela).
+                        dia_ver = (t.inducao.data + timedelta(hours=HORAS_VER_OVULACAO_RECEPTORA)).date()
                         cur.execute(
                             """SELECT 1 FROM trabalho_diario WHERE animal_id = %s AND NOT concluida
                                AND tipo = 'verificar_ovulacao' AND data_tarefa >= %s""",
-                            (animal_id, dia_inseminar),
+                            (animal_id, dia_ver),
                         )
                         if not cur.fetchone():
                             criadas.append(
-                                _tarefa(cur, animal_id, estadia_id, dia_inseminar, f"Verificar ovulação — indução{produto}",
+                                _tarefa(cur, animal_id, estadia_id, dia_ver, f"Verificar ovulação — indução{produto}",
                                         user["username"], tipo="verificar_ovulacao")
                             )
                 # Um só "Inseminar" por indução: se já havia um (da indução
