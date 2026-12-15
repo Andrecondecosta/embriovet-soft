@@ -19,6 +19,7 @@ from backend.deps import get_current_user
 from backend.serial import registos
 from modules.db import get_connection
 from backend.routers.consultas import sem_proxima
+from backend.routers.embrioes import receptoras_sugerir_pg
 from backend.routers.localizacao import link_mapa, morada_do_dono
 from backend.routers.relatorios import TIPOS as TIPOS_FICHEIRO, _ficheiro, _t
 from modules.relatorio_export import gerar_excel, gerar_pdf
@@ -60,6 +61,8 @@ def trabalho(dia: date | None = None, _user: dict = Depends(get_current_user)):
         "feitas": feitas,
         # Éguas com consulta gravada e sem a próxima marcada.
         "sem_proxima": sem_proxima(),
+        # Receptoras sem embrião a partir do D10: sugere-se PG.
+        "receptoras_pg": receptoras_sugerir_pg(),
     }
 
 

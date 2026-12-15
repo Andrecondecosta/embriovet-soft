@@ -115,7 +115,11 @@ def estado(animal_id: int, user: dict = Depends(get_current_user)):
             )
             outras = [{"tipo": t, "data": d.isoformat(), "motivo": mo} for t, d, mo in cur.fetchall()]
             ins = _inseminar(cur, animal_id)
+    from backend.routers.embrioes import dias_receptora
+
     return {
+        # Receptora: dia do ciclo (D0 = ovulação); a partir do D10 sugere-se PG.
+        "receptora": dias_receptora([animal_id]).get(animal_id),
         # Já há uma marcada (ex.: viu-se a égua antes do dia): não falta.
         "falta": bool(falta) and not m,
         "terminadas": terminadas is not None,

@@ -10,6 +10,7 @@ import { useIsMobile } from "../../components/responsive";
 import { notifySuccess, useNotifyError } from "../../components/errors";
 import { DataCampo } from "../../components/mobile";
 import { FORMATO_DATA } from "../../components/datas";
+import type { Ciclo } from "../../components/CicloReceptora";
 
 export interface EstadoConsulta {
   falta: boolean;
@@ -19,6 +20,8 @@ export interface EstadoConsulta {
   /** "Inseminar" marcado (da indução): pode ser a própria próxima consulta. */
   inseminar: { id: number; data: string; motivo: string | null } | null;
   pode_terminar: boolean;
+  /** Receptora: dia do ciclo; a partir do D10 sem embrião sugere-se PG. */
+  receptora?: Ciclo | null;
 }
 
 export const useEstadoConsulta = (animalId: number, ativo = true) =>
@@ -110,6 +113,8 @@ export function ProximaConsulta({ animalId, nome, aberto, onClose }: { animalId:
   );
   const hoje = dayjs().startOf("day");
   const textoMarcada = marcada && t("web.next_visit.current", { data: dayjs(marcada.data).format("DD/MM/YYYY") });
+  // Receptora sem embrião ao D10+: sugere-se PG (marca-se no TX ou define-se a próxima consulta).
+  const pg = q.data?.receptora?.sugerir_pg && t("web.embryo.pg_alert", { n: q.data.receptora.dia });
 
   if (isMobile)
     return (
@@ -130,6 +135,7 @@ export function ProximaConsulta({ animalId, nome, aberto, onClose }: { animalId:
           </>
         ) : (
           <>
+            {pg && <div style={{ background: "#fff7e6", border: "1px solid #ffd591", borderRadius: 8, padding: 10, marginBottom: 10, fontSize: 13 }}>{pg}</div>}
             {jaMarcado && <div style={{ fontSize: 13, marginBottom: 8 }}>{jaMarcado}</div>}
             {ins && diaIns && (
               <div style={{ background: "#fff1f0", border: "1px solid #ffccc7", borderRadius: 8, padding: 10, marginBottom: 12 }}>
@@ -241,6 +247,7 @@ export function ProximaConsulta({ animalId, nome, aberto, onClose }: { animalId:
             />
           )}
           {ins && <Typography.Text type="secondary">{t("web.next_visit.or_other")}</Typography.Text>}
+          {pg && <Alert type="warning" showIcon title={pg} />}
           {textoMarcada && <Alert type="info" showIcon title={textoMarcada} />}
           <div>
             <Typography.Text type="secondary">{t("web.next_visit.in")}</Typography.Text>

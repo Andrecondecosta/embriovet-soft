@@ -57,11 +57,14 @@ interface Trabalho {
   atrasadas: Tarefa[];
   feitas: Tarefa[];
   sem_proxima: SemProxima[];
+  receptoras_pg?: SemProxima[];
 }
 interface SemProxima {
   animal_id: number;
   animal: string;
   dono: string | null;
+  /** Receptora sem embrião: dia do ciclo (D10+). */
+  dia?: number;
 }
 
 // Fecham-se com a resposta (registo clínico, DG, inseminação): sem "Concluir".
@@ -277,6 +280,7 @@ function useTrabalho() {
     atrasadas: filtrar(q.data?.atrasadas ?? []),
     feitas: q.data?.feitas ?? [],
     semProxima: q.data?.sem_proxima ?? [],
+    receptorasPg: q.data?.receptoras_pg ?? [],
     nFiltros: (minhas ? 1 : 0) + (dono ? 1 : 0) + (tipoSel !== "todos" ? 1 : 0) + (situacaoSel !== "todas" ? 1 : 0),
     situacao: situacaoSel,
     mudarSituacao: (v: Situacao) => atualizar("onde", v === "todas" ? null : v),
@@ -527,6 +531,7 @@ function TrabalhoDesktop({ x }: { x: T }) {
         <Col xs={24} lg={10}>
           <Flex vertical gap={12}>
             <FaltaProxima lista={x.semProxima} />
+            <FaltaProxima lista={x.receptorasPg} pg />
             <Card size="small" title={<span style={{ color: "#dc2626" }}>{`${x.tituloAtraso()} (${x.atrasadas.length})`}</span>}>
               <Table<Tarefa>
                 size="small"
@@ -705,6 +710,7 @@ function TrabalhoMobile({ x }: { x: T }) {
       </List>
 
       <FaltaProxima lista={x.semProxima} />
+      <FaltaProxima lista={x.receptorasPg} pg />
 
       <Cabecalho>
         <span style={{ color: "#dc2626" }}>
@@ -788,13 +794,16 @@ function TrabalhoMobile({ x }: { x: T }) {
 // ── Pesquisar animal (para ver um que não está na lista do dia) ─────────────
 
 /** Éguas com consulta gravada e sem a próxima marcada: tocar abre logo a janela para a marcar. */
-function FaltaProxima({ lista }: { lista: SemProxima[] }) {
+/** Éguas sem a próxima consulta marcada — ou (pg) receptoras sem embrião ao
+ *  D10+, a quem se sugere PG. Tocar abre a janela da próxima consulta. */
+function FaltaProxima({ lista, pg = false }: { lista: SemProxima[]; pg?: boolean }) {
   const t = useT();
   const isMobile = useIsMobile();
   const [egua, setEgua] = useState<SemProxima | null>(null);
   if (!lista.length) return null;
   const janela = egua && <ProximaConsulta animalId={egua.animal_id} nome={egua.animal} aberto onClose={() => setEgua(null)} />;
-  const titulo = `${t("web.next_visit.daily_title")} (${lista.length})`;
+  const titulo = `${t(pg ? "web.embryo.pg_list_title" : "web.next_visit.daily_title")} (${lista.length})`;
+  const dono = (e: SemProxima) => [e.dia != null && `D${e.dia}`, e.dono ?? "—"].filter(Boolean).join(" · ");
   if (isMobile)
     return (
       <>
@@ -804,7 +813,7 @@ function FaltaProxima({ lista }: { lista: SemProxima[] }) {
         </Cabecalho>
         <List>
           {lista.map((e) => (
-            <List.Item key={e.animal_id} onClick={() => setEgua(e)} description={e.dono ?? "—"} arrow>
+            <List.Item key={e.animal_id} onClick={() => setEgua(e)} description={dono(e)} arrow>
               {e.animal}
             </List.Item>
           ))}
@@ -824,7 +833,7 @@ function FaltaProxima({ lista }: { lista: SemProxima[] }) {
         onRow={(e) => ({ onClick: () => setEgua(e), style: { cursor: "pointer", boxShadow: "inset 3px 0 0 #b45309" } })}
         columns={[
           { key: "animal", render: (_, e) => <Typography.Text strong>{e.animal}</Typography.Text> },
-          { key: "dono", render: (_, e) => <Typography.Text type="secondary">{e.dono ?? "—"}</Typography.Text> },
+          { key: "dono", render: (_, e) => <Typography.Text type="secondary">{dono(e)}</Typography.Text> },
         ]}
       />
     </Card>

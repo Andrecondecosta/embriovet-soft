@@ -114,7 +114,11 @@ def todas_as_eguas(_user: dict = Depends(get_current_user)):
             cols = ["id", "nome", "tipo", "proprietario", "em_aberto", "ultimo_registo", "proxima_consulta"]
             itens = [dict(zip(cols, r)) for r in cur.fetchall()]
     repro = estado_reprodutivo([r["id"] for r in itens])
+    from backend.routers.embrioes import dias_receptora
+
+    ciclo = dias_receptora([r["id"] for r in itens if r["tipo"] == "receptora"])
     for r in itens:
+        r["ciclo"] = ciclo.get(r["id"])
         r["ultimo_registo"] = r["ultimo_registo"].date().isoformat() if r["ultimo_registo"] else None
         r["proxima_consulta"] = r["proxima_consulta"].isoformat() if r["proxima_consulta"] else None
         r["repro"] = repro.get(r["id"])

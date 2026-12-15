@@ -2466,3 +2466,20 @@ for _k, *_txt in [
 ]:
     for _lang, _v in zip(("pt-PT", "en", "fr", "de"), _txt):
         WEB_TRANSLATIONS[_lang].setdefault(_k, _v)
+# Receptoras: dia do ciclo (D0 = ovulação), TE de D4 a D9, PG sugerida a partir do D10.
+for _k, *_txt in [
+    ("web.embryo.cycle_tag", "Receptora D{n}", "Recipient D{n}", "Receveuse J{n}", "Empfängerin T{n}"),
+    ("web.embryo.cycle_pg", "Receptora D{n} · PG?", "Recipient D{n} · PG?", "Receveuse J{n} · PG ?", "Empfängerin T{n} · PG?"),
+    ("web.embryo.pg_alert", "Receptora D{n} sem embrião: sugere-se PG (marque no TX ou defina a próxima consulta).",
+     "Recipient D{n} without embryo: PG suggested (record it in TX or set the next visit).",
+     "Receveuse J{n} sans embryon : PG suggérée (à noter dans TX ou fixer la prochaine consultation).",
+     "Empfängerin T{n} ohne Embryo: PG empfohlen (im TX erfassen oder nächste Untersuchung festlegen)."),
+    ("web.embryo.pg_list_title", "Receptoras sem embrião — sugere-se PG", "Recipients without embryo — PG suggested",
+     "Receveuses sans embryon — PG suggérée", "Empfängerinnen ohne Embryo — PG empfohlen"),
+]:
+    for _lang, _v in zip(("pt-PT", "en", "fr", "de"), _txt):
+        WEB_TRANSLATIONS[_lang].setdefault(_k, _v)
+for _lang, _v in zip(("pt-PT", "en", "fr", "de"), ("Ciclo", "Cycle", "Cycle", "Zyklus")):
+    WEB_TRANSLATIONS[_lang]["web.embryo.col.ovulation"] = _v
+for _lang, _v in zip(("pt-PT", "en", "fr", "de"), ("pode receber (D4–D9)", "can receive (D4–D9)", "peut recevoir (J4–J9)", "kann empfangen (T4–T9)")):
+    WEB_TRANSLATIONS[_lang]["web.embryo.in_sync"] = _v

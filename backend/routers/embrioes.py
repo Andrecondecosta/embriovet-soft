@@ -109,6 +109,7 @@ def pagina(animal_id: int, _user: dict = Depends(get_current_user)):
             )
             linhas = cur.fetchall()
     repro = estado_reprodutivo([r[0] for r in linhas])
+    ciclo = dias_receptora([r[0] for r in linhas])
     hoje = date.today()
     receptoras = []
     for rid, nome, dono, em_aberto, ultimo, dados, ovulacao in linhas:
@@ -122,6 +123,8 @@ def pagina(animal_id: int, _user: dict = Depends(get_current_user)):
             "ovulacao": ovulacao.date().isoformat() if ovulacao else None,
             "dias_ovulacao": (hoje - ovulacao.date()).days if ovulacao else None,
             "repro": repro.get(rid),
+            # Dia do ciclo (D0 = ovulação) se ainda sem embrião; TE de D4 a D9.
+            "ciclo": ciclo.get(rid),
         })
     return {"dadora": dadora, "receptoras": receptoras}
 
@@ -537,3 +540,67 @@ def inovular(receptora_id: int, d: InovulacaoIn, user: dict = Depends(get_curren
             cur.execute("UPDATE embrioes SET operation_id_receptora = %s::uuid WHERE id = %s", (op, d.embriao_id))
         conn.commit()
     return {"ok": True}
+
+
+# ── Dia do ciclo da receptora (D0 = ovulação) ─────────────────────────────
+# A receptora serve para TE de D4 a D9. Sem embrião ao D10, a app sugere PG
+# (não marca: marca-se no TX ou define-se a próxima consulta). Só se mostra
+# até D20 (depois o último D0 já não diz nada).
+
+JANELA_TE = (4, 9)
+DIA_SUGERIR_PG = 10
+DIA_MAXIMO = 20
+
+
+def dias_receptora(animal_ids: list[int]) -> dict[int, dict]:
+    """Por receptora: dia do ciclo desde a última ovulação (OV), se ainda não
+    recebeu embrião nesse ciclo: {"dia", "ovulacao", "janela_te", "sugerir_pg"}."""
+    if not animal_ids:
+        return {}
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                f"""
+                SELECT a.id, MAX(r.data_registo)::date
+                FROM animais a JOIN registo_clinico r ON r.animal_id = a.id AND {SQL_OVULOU}
+                WHERE a.id = ANY(%s) AND a.tipo = 'receptora'
+                GROUP BY a.id
+                """,
+                (animal_ids,),
+            )
+            ovul = dict(cur.fetchall())
+            cur.execute(
+                "SELECT receptora_id, MAX(data_transferencia) FROM transferencias_embriao WHERE receptora_id = ANY(%s) GROUP BY receptora_id",
+                (list(ovul),),
+            )
+            recebeu = dict(cur.fetchall())
+    hoje = date.today()
+    out = {}
+    for aid, ov in ovul.items():
+        dia = (hoje - ov).days
+        if dia > DIA_MAXIMO or (recebeu.get(aid) and recebeu[aid] >= ov):
+            continue
+        out[aid] = {
+            "dia": dia, "ovulacao": ov.isoformat(),
+            "janela_te": JANELA_TE[0] <= dia <= JANELA_TE[1], "sugerir_pg": dia >= DIA_SUGERIR_PG,
+        }
+    return out
+
+
+def receptoras_sugerir_pg() -> list[dict]:
+    """Receptoras sem embrião a partir do D10 (Trabalho diário): sugere-se PG,
+    a não ser que já haja um tratamento marcado para a frente."""
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """SELECT a.id, a.nome, d.nome FROM animais a LEFT JOIN dono d ON d.id = a.dono_id
+                   WHERE a.tipo = 'receptora' AND a.ativo IS NOT FALSE
+                     AND NOT EXISTS (SELECT 1 FROM trabalho_diario t WHERE t.animal_id = a.id AND NOT t.concluida
+                                     AND t.tipo = 'tratamento' AND t.data_tarefa >= CURRENT_DATE)"""
+            )
+            receptoras = cur.fetchall()
+    dias = dias_receptora([r[0] for r in receptoras])
+    return sorted(
+        ({"animal_id": i, "animal": n, "dono": dn, "dia": dias[i]["dia"]} for i, n, dn in receptoras if dias.get(i, {}).get("sugerir_pg")),
+        key=lambda x: -x["dia"],
+    )

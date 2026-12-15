@@ -1318,7 +1318,8 @@ export function RegistoClinico({ animal, onConsulta }: { animal: Animal; onConsu
         if (x.dg_mesmo_dia) notifyWarning(t("web.registo.dg_same_day"));
         // Consulta gravada: marca-se já a próxima (obrigatório). Com ovulação,
         // primeiro pergunta-se o passo seguinte (diagnóstico, transferência, sem efeito).
-        onConsulta?.(ovulou(novo.dados) ? dayjs(novo.data).format("YYYY-MM-DD") : null);
+        // Na receptora a OV é só o D0 (sem o quadro das dadoras).
+        onConsulta?.(ovulou(novo.dados) && animal.tipo !== "receptora" ? dayjs(novo.data).format("YYYY-MM-DD") : null);
       }
       setNovo(null);
     } catch (err) {

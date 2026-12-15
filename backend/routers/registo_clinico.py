@@ -557,7 +557,7 @@ def _avisar_pg(animal_id: int, dia: date) -> None:
 
 @router.post("/{animal_id:int}/registos", status_code=201)
 def criar(animal_id: int, d: RegistoIn, user: dict = Depends(get_current_user)):
-    _egua(animal_id)
+    receptora = _egua(animal_id)["tipo"] == "receptora"
     estadia_id = _obter_estadia_activa(animal_id)
     if estadia_id is None:
         raise _erro(409, "web.animal.error.no_active_stay")
@@ -650,8 +650,23 @@ def criar(animal_id: int, d: RegistoIn, user: dict = Depends(get_current_user)):
                                WHERE animal_id = %s AND concluida = FALSE AND tipo = 'induzir'""",
                             (user["username"][:50], animal_id),
                         )
-                    # Um só "Inseminar" por indução: se já havia um (da indução
-                    # marcada), passa para a nova hora em vez de criar outro.
+                    if receptora:
+                        # Receptora: a indução sincroniza a ovulação (não se
+                        # insemina) — no dia a seguir, "Verificar ovulação"
+                        # (repete-se até haver OV, que é o D0 dela).
+                        cur.execute(
+                            """SELECT 1 FROM trabalho_diario WHERE animal_id = %s AND NOT concluida
+                               AND tipo = 'verificar_ovulacao' AND data_tarefa >= %s""",
+                            (animal_id, dia_inseminar),
+                        )
+                        if not cur.fetchone():
+                            criadas.append(
+                                _tarefa(cur, animal_id, estadia_id, dia_inseminar, f"Verificar ovulação — indução{produto}",
+                                        user["username"], tipo="verificar_ovulacao")
+                            )
+                # Um só "Inseminar" por indução: se já havia um (da indução
+                # marcada), passa para a nova hora em vez de criar outro.
+                if t and t.inducao and not receptora:
                     cur.execute(
                         """UPDATE trabalho_diario SET data_tarefa = %s, motivo = %s
                            WHERE id = (SELECT id FROM trabalho_diario WHERE animal_id = %s AND concluida = FALSE

@@ -13,6 +13,7 @@ import { useIsMobile } from "../components/responsive";
 import { useErrorMessage } from "../components/errors";
 import { dataCurta } from "../components/csv";
 import { TagReprodutivo, useEstadoReprodutivo, type Repro } from "../components/EstadoReprodutivo";
+import { TagCiclo, useTextoCiclo, type Ciclo } from "../components/CicloReceptora";
 import type { TipoRegisto } from "./estadias/api";
 import { NovaEstadia } from "./estadias/NovaEstadia";
 
@@ -28,6 +29,8 @@ interface Egua {
   /** A próxima consulta por fazer (pode estar em atraso). */
   proxima_consulta: string | null;
   repro: Repro | null;
+  /** Receptora: dia do ciclo (D0 = ovulação). */
+  ciclo?: Ciclo | null;
 }
 
 const fechada = (e: Egua) => (e.em_aberto ? 0 : 1);
@@ -154,6 +157,7 @@ function EguasDesktop({ novaEgua }: { novaEgua: () => void }) {
             render: (_, e) => (
               <Space size={4} wrap>
                 <TagReprodutivo r={e.repro} />
+                <TagCiclo c={e.ciclo} />
                 {x.consulta(e) && <Tag color={x.atrasada(e) ? "red" : "green"}>{x.consulta(e)}</Tag>}
               </Space>
             ),
@@ -175,6 +179,7 @@ function EguasMobile({ novaEgua }: { novaEgua: () => void }) {
   const x = useEguas();
   const { t } = x;
   const estadoRepro = useEstadoReprodutivo();
+  const textoCiclo = useTextoCiclo();
   const errorMessage = useErrorMessage();
   if (x.q.isError) return <ErrorBlock status="default" title={errorMessage(x.q.error)} description="" />;
   return (
@@ -208,7 +213,7 @@ function EguasMobile({ novaEgua }: { novaEgua: () => void }) {
             <List.Item
               key={e.id}
               arrow
-              description={[e.proprietario ?? "—", x.naClinica(e), estadoRepro(e.repro)?.texto, x.consulta(e)].filter(Boolean).join(" · ")}
+              description={[e.proprietario ?? "—", x.naClinica(e), estadoRepro(e.repro)?.texto, textoCiclo(e.ciclo)?.texto, x.consulta(e)].filter(Boolean).join(" · ")}
               onClick={() => x.abrir(e)}
             >
               {e.nome}

@@ -34,6 +34,7 @@ import { TagReprodutivo, useEstadoReprodutivo, type Repro } from "../../componen
 import { useOpcoes } from "../stock/api";
 import { ESTAGIOS, type Estagio } from "../embrioes/api";
 import { useResumo } from "./RegistoClinico";
+import { TagCiclo, useTextoCiclo, type Ciclo } from "../../components/CicloReceptora";
 import { ProximaConsulta } from "./ProximaConsulta";
 
 interface Dadora {
@@ -56,6 +57,8 @@ interface Receptora {
   ovulacao: string | null;
   dias_ovulacao: number | null;
   repro: Repro | null;
+  /** Dia do ciclo (D0 = ovulação) se ainda sem embrião; pode receber de D4 a D9. */
+  ciclo: Ciclo | null;
 }
 interface Escolha {
   receptora: Receptora;
@@ -77,8 +80,6 @@ interface Congelado {
 const FMT = "YYYY-MM-DD";
 // DG da receptora sugerido 6 dias depois da transferência (o embrião faz ~14 dias).
 const DIAS_DG = 6;
-// Sincronia: a receptora ovulou entre 1 dia antes e 3 dias depois da dadora.
-const SINC = { antes: 1, depois: 3 };
 const CANISTERS = Array.from({ length: 10 }, (_, i) => i + 1);
 
 /**
@@ -104,6 +105,7 @@ export function TransferenciaEmbriao() {
   const contentores = useOpcoes("contentores", true);
   const resumo = useResumo();
   const estadoRepro = useEstadoReprodutivo();
+  const textoCiclo = useTextoCiclo();
   const [texto, setTexto] = useState("");
   // Receptora a escolher (abre o calendário) e a escolhida (normalmente só uma).
   const [aEscolher, setAEscolher] = useState<Receptora | null>(null);
@@ -157,9 +159,8 @@ export function TransferenciaEmbriao() {
   const { dadora, receptoras } = q.data;
   const ins = dadora.inseminacao;
   const embriao = ins ? `${dadora.nome} × ${ins.garanhao ?? "—"}` : null;
-  const diasDadora = dadora.ovulacao ? dayjs().startOf("day").diff(dayjs(dadora.ovulacao), "day") : null;
-  const sincronizada = (r: Receptora) =>
-    diasDadora !== null && r.dias_ovulacao !== null && r.dias_ovulacao >= diasDadora - SINC.depois && r.dias_ovulacao <= diasDadora + SINC.antes;
+  // Pode receber embrião: D4 a D9 do ciclo dela.
+  const sincronizada = (r: Receptora) => !!r.ciclo?.janela_te;
   const procura = texto.trim().toLowerCase();
   const lista = receptoras.filter((r) => !procura || r.nome.toLowerCase().includes(procura) || (r.proprietario ?? "").toLowerCase().includes(procura));
   const exame = (r: Receptora) =>
@@ -198,7 +199,7 @@ export function TransferenciaEmbriao() {
   const tirarCongelado = (i: number) => setCongelados((cs) => cs.filter((_, j) => j !== i));
   const congeladosOk = congelados.every((c) => c.dono_id && c.contentor_id && c.canister);
   const podeGravar = !!ins && (!!escolha || congelados.length > 0) && congeladosOk;
-  const diasTexto = (r: Receptora) => (r.dias_ovulacao === null ? "—" : t("web.embryo.days_ago", { n: r.dias_ovulacao }));
+  const diasTexto = (r: Receptora) => textoCiclo(r.ciclo)?.texto ?? "—";
   const semInseminacao = !ins && <Alert type="warning" showIcon title={t("web.embryo.error.no_insemination")} />;
   const opcoesEstagio = ESTAGIOS.map((e) => ({ value: e, label: t(`web.embryo.stage.${e}`) }));
   const opcoesGrau = [1, 2, 3, 4].map((n) => ({ value: n, label: `G${n}` }));
@@ -233,7 +234,7 @@ export function TransferenciaEmbriao() {
               description={
                 <>
                   <div>
-                    {[r.proprietario, `${t("web.embryo.col.ovulation")}: ${diasTexto(r)}`, estadoRepro(r.repro)?.texto].filter(Boolean).join(" · ")}
+                    {[r.proprietario, r.ciclo && diasTexto(r), estadoRepro(r.repro)?.texto].filter(Boolean).join(" · ")}
                   </div>
                   <div>{exame(r)}</div>
                 </>
@@ -415,8 +416,10 @@ export function TransferenciaEmbriao() {
               title: t("web.embryo.col.ovulation"),
               key: "ov",
               width: 150,
-              sorter: (a, b) => (a.dias_ovulacao ?? 999) - (b.dias_ovulacao ?? 999),
-              render: (_, r) => (sincronizada(r) ? <Tag color="green">{diasTexto(r)}</Tag> : diasTexto(r)),
+              // As que podem receber (D4–D9) primeiro.
+              defaultSortOrder: "ascend",
+              sorter: (a, b) => Number(!sincronizada(a)) - Number(!sincronizada(b)) || (a.ciclo?.dia ?? 999) - (b.ciclo?.dia ?? 999),
+              render: (_, r) => (r.ciclo ? <TagCiclo c={r.ciclo} /> : "—"),
             },
             { title: t("web.embryo.col.exam"), key: "exame", render: (_, r) => exame(r) },
             {

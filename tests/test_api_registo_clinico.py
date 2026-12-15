@@ -592,3 +592,25 @@ def test_tratamento_sistemico_com_o_que_se_usa(ctx):
     assert nome in g["sistemicos"]
     motivo = _todas("SELECT motivo FROM trabalho_diario WHERE animal_id = %s AND tipo = 'tratamento' AND NOT concluida", (aid,))[0][0]
     assert motivo == f"Tratamento: Sistémico {nome}"
+
+
+def test_receptora_inducao_pede_verificar_ovulacao_e_dia_do_ciclo(ctx):
+    c, aid = ctx["c"], ctx["animal"](tipo="receptora")
+    agora = datetime.now().replace(second=0, microsecond=0)
+    assert c.post(f"/api/animais/{aid}/registos", json=_registo(TX={"inducao": {"data": agora.isoformat(), "produto": "hCG"}})).status_code == 201
+    # Na receptora não se insemina: no dia a seguir, "Verificar ovulação".
+    tarefas = _todas("SELECT tipo, data_tarefa FROM trabalho_diario WHERE animal_id = %s AND NOT concluida AND tipo IN ('inseminar', 'verificar_ovulacao')", (aid,))
+    assert tarefas == [("verificar_ovulacao", (agora + timedelta(hours=24)).date())]
+
+    # OV = D0. Dia do ciclo nas Éguas e na próxima consulta; TE de D4 a D9.
+    _exec("UPDATE trabalho_diario SET data_tarefa = CURRENT_DATE WHERE animal_id = %s AND tipo = 'verificar_ovulacao'", (aid,))
+    assert c.post(f"/api/animais/{aid}/registos", json=_registo(OD={"foliculos": [{"achados": ["OV"]}]})).status_code == 201
+    ciclo = lambda: {x["id"]: x for x in c.get("/api/animais/eguas").json()}[aid]["ciclo"]  # noqa: E731
+    assert ciclo()["dia"] == 0 and ciclo()["janela_te"] is False
+    _exec("UPDATE registo_clinico SET data_registo = data_registo - INTERVAL '5 days' WHERE animal_id = %s", (aid,))
+    assert ciclo()["dia"] == 5 and ciclo()["janela_te"] is True and ciclo()["sugerir_pg"] is False
+    # D11 sem embrião: sugere-se PG (no Trabalho diário e na próxima consulta) — não se marca sozinha.
+    _exec("UPDATE registo_clinico SET data_registo = data_registo - INTERVAL '6 days' WHERE animal_id = %s", (aid,))
+    assert c.get(f"/api/animais/{aid}/proxima-consulta").json()["receptora"]["sugerir_pg"] is True
+    assert aid in [x["animal_id"] for x in c.get("/api/trabalho").json()["receptoras_pg"]]
+    assert not _todas("SELECT 1 FROM trabalho_diario WHERE animal_id = %s AND tipo = 'tratamento'", (aid,))

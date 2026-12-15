@@ -17,6 +17,7 @@ import { ResumoTab } from "./ResumoTab";
 import { RegistoClinico } from "./RegistoClinico";
 import { ProximaConsulta, useEstadoConsulta } from "./ProximaConsulta";
 import { AposOvulacao } from "./AposOvulacao";
+import { TagCiclo } from "../../components/CicloReceptora";
 import { LocalizacaoExterna } from "./Localizacao";
 import { AlertasTab, EstadiasAnimalTab, FertilidadeTab, ProducaoTab, ReprodutivoTab } from "./OutrosTabs";
 
@@ -86,6 +87,7 @@ export function AnimalPage() {
           <Tag color="blue">{t("web.stays.in_clinic")}</Tag>
         ))}
       {consulta?.terminadas && <Tag>{t("web.next_visit.tag_ended")}</Tag>}
+      <TagCiclo c={consulta?.receptora} />
       {/* Transferência de embrião marcada: abre a página das receptoras. */}
       {consulta?.outras
         .filter((o) => o.tipo === "transferencia_embriao")
