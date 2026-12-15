@@ -36,6 +36,8 @@ router = APIRouter(prefix="/api/animais", tags=["registo_clinico"])
 
 HORAS = ("8h", "10h", "12h", "14h", "16h")
 ANTIBIOTICOS = ("Genta", "Genta + Peni", "Ceftiofur", "Marbofloxacina")
+# Produtos da lavagem (pode usar-se mais do que um; "outro" fica na lista).
+LAVAGENS = ("Betadine", "Vinagre", "DMSO")
 EDEMA = ("0", "+", "++", "+++", "++++")
 LIQUIDO = ("0", "<2 cm", "+", "++", "+++")
 CERVIX = ("1 · fechado", "2 · intermédio", "3 · aberto")
@@ -142,13 +144,16 @@ class Tratamento(BaseModel):
     p4: bool = False
     infusao: Infusao | None = None
     zaragatoa: bool = False
+    # Já não se escolhe 1×–4× (fica 1); registos antigos podem ter mais.
     lavagem: int = Field(default=0, ge=0, le=4)
+    lavagem_produtos: list[str] = Field(default_factory=list, max_length=10)
+    lavagem_outro: str | None = Field(default=None, max_length=80)
     inducao: Inducao | None = None
     # Tratamento sistémico: o que se usa (texto; fica na lista para a próxima vez).
     sistemico: str | None = Field(default=None, max_length=200)
     marcar: Marcar | None = None
 
-    @field_validator("sistemico", mode="before")
+    @field_validator("sistemico", "lavagem_outro", mode="before")
     @classmethod
     def _limpar_sistemico(cls, v):
         return _texto(v)
@@ -191,12 +196,15 @@ def _mm(n: int) -> str:
 def resumo_tx(t: Tratamento) -> str:
     inf = t.infusao
     partes = [
-        t.ocitocina and f"Ocitocina {t.ocitocina.vezes}× {t.ocitocina.hora}",
-        t.pg and f"PG {t.pg}×",
+        # "N×" só nos registos antigos com mais de uma vez.
+        t.ocitocina and f"Ocitocina {f'{t.ocitocina.vezes}× ' if t.ocitocina.vezes > 1 else ''}{t.ocitocina.hora}",
+        t.pg and ("PG" if t.pg == 1 else f"PG {t.pg}×"),
         t.p4 and "P4",
         inf and "Infusão " + " + ".join(x for x in [*inf.ab, inf.abOutro, "Mucolítico" if inf.mucolitico else None, inf.outro] if x),
         t.zaragatoa and "Zaragatoa",
-        t.lavagem and f"Lavagem {t.lavagem}×",
+        t.lavagem and " ".join(
+            x for x in ["Lavagem", t.lavagem > 1 and f"{t.lavagem}×", " + ".join(x for x in [*t.lavagem_produtos, t.lavagem_outro] if x)] if x
+        ),
         t.inducao and f"Indução {t.inducao.produto + ' ' if t.inducao.produto else ''}{t.inducao.data:%d/%m %H:%M}",
         t.sistemico and f"Sistémico {t.sistemico}",
     ]
@@ -409,6 +417,7 @@ def listar(animal_id: int, todos: bool = False, _user: dict = Depends(get_curren
         "antibioticos": [*ANTIBIOTICOS, *(v for c, v in extra if c == "antibiotico" and v not in ANTIBIOTICOS)],
         "infusoes": [v for c, v in extra if c == "infusao"],
         "sistemicos": [v for c, v in extra if c == "sistemico"],
+        "lavagens": [*LAVAGENS, *(v for c, v in extra if c == "lavagem" and v not in LAVAGENS)],
     }
 
 
@@ -445,7 +454,8 @@ def _guardar_opcoes(cur, t: Tratamento | None):
     if not t:
         return
     inf = t.infusao
-    for categoria, v in (("antibiotico", inf and inf.abOutro), ("infusao", inf and inf.outro), ("sistemico", t.sistemico)):
+    for categoria, v in (("antibiotico", inf and inf.abOutro), ("infusao", inf and inf.outro), ("sistemico", t.sistemico),
+                         ("lavagem", t.lavagem_outro)):
         if v:
             cur.execute(
                 """

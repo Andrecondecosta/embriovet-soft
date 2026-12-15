@@ -2483,3 +2483,6 @@ for _lang, _v in zip(("pt-PT", "en", "fr", "de"), ("Ciclo", "Cycle", "Cycle", "Z
     WEB_TRANSLATIONS[_lang]["web.embryo.col.ovulation"] = _v
 for _lang, _v in zip(("pt-PT", "en", "fr", "de"), ("pode receber (D4–D9)", "can receive (D4–D9)", "peut recevoir (J4–J9)", "kann empfangen (T4–T9)")):
     WEB_TRANSLATIONS[_lang]["web.embryo.in_sync"] = _v
+for _lang, _v in zip(("pt-PT", "en", "fr", "de"), ("Outro produto (fica gravado na lista)", "Other product (saved to the list)",
+                                                   "Autre produit (gardé dans la liste)", "Anderes Produkt (wird gespeichert)")):
+    WEB_TRANSLATIONS[_lang].setdefault("web.registo.other_wash", _v)

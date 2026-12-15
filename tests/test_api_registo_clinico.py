@@ -614,3 +614,15 @@ def test_receptora_inducao_pede_verificar_ovulacao_e_dia_do_ciclo(ctx):
     assert c.get(f"/api/animais/{aid}/proxima-consulta").json()["receptora"]["sugerir_pg"] is True
     assert aid in [x["animal_id"] for x in c.get("/api/trabalho").json()["receptoras_pg"]]
     assert not _todas("SELECT 1 FROM trabalho_diario WHERE animal_id = %s AND tipo = 'tratamento'", (aid,))
+
+
+def test_lavagem_com_produtos_e_sem_vezes(ctx):
+    c, aid = ctx["c"], ctx["animal"]()
+    outro = f"{P}Soro"
+    tx = {"lavagem": 1, "lavagem_produtos": ["Betadine", "DMSO"], "lavagem_outro": outro, "pg": 1, "ocitocina": {"vezes": 1, "hora": "8h"},
+          "marcar": {"dias": "1"}}
+    assert c.post(f"/api/animais/{aid}/registos", json=_registo(TX=tx)).status_code == 201
+    g = c.get(f"/api/animais/{aid}/registos").json()
+    assert outro in g["lavagens"] and {"Betadine", "Vinagre", "DMSO"} <= set(g["lavagens"])
+    motivo = _todas("SELECT motivo FROM trabalho_diario WHERE animal_id = %s AND tipo = 'tratamento' AND NOT concluida", (aid,))[0][0]
+    assert motivo == f"Tratamento: Ocitocina 8h · PG · Lavagem Betadine + DMSO + {outro}"

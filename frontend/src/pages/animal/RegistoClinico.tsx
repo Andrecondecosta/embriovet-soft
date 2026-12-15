@@ -82,6 +82,9 @@ interface Tratamento {
   infusao?: { ab: string[]; abOutro?: string; mucolitico?: boolean; outro?: string } | null;
   zaragatoa?: boolean;
   lavagem?: number;
+  /** Produtos da lavagem (vários) e outro escrito à mão. */
+  lavagem_produtos?: string[];
+  lavagem_outro?: string | null;
   inducao?: { data: string; produto?: string } | null;
   /** Tratamento sistémico: o que se usa. */
   sistemico?: string | null;
@@ -192,6 +195,7 @@ interface Resposta {
   antibioticos: string[];
   infusoes: string[];
   sistemicos?: string[];
+  lavagens?: string[];
 }
 interface Novo {
   id?: number; // a corrigir um registo existente
@@ -218,13 +222,17 @@ export function useResumo() {
     if (!x) return "";
     const inf = x.infusao;
     return [
-      x.ocitocina && `${t("web.registo.tx.ocitocina")} ${x.ocitocina.vezes}× ${x.ocitocina.hora}`,
-      x.pg && `PG ${x.pg}×`,
+      // "N×" só nos registos antigos com mais de uma vez.
+      x.ocitocina && `${t("web.registo.tx.ocitocina")} ${x.ocitocina.vezes > 1 ? `${x.ocitocina.vezes}× ` : ""}${x.ocitocina.hora}`,
+      x.pg && (x.pg > 1 ? `PG ${x.pg}×` : "PG"),
       x.p4 && "P4",
       inf &&
         `${t("web.registo.tx.infusao")} ${[...inf.ab, inf.abOutro, inf.mucolitico && t("web.registo.tx.mucolitico"), inf.outro].filter(Boolean).join(" + ")}`,
       x.zaragatoa && t("web.registo.tx.zaragatoa"),
-      x.lavagem && `${t("web.registo.tx.lavagem")} ${x.lavagem}×`,
+      x.lavagem &&
+        [t("web.registo.tx.lavagem"), x.lavagem > 1 && `${x.lavagem}×`, [...(x.lavagem_produtos ?? []), x.lavagem_outro].filter(Boolean).join(" + ")]
+          .filter(Boolean)
+          .join(" "),
       x.inducao &&
         `${t("web.registo.tx.inducao")} ${x.inducao.produto ? `${x.inducao.produto} ` : ""}${dayjs(x.inducao.data).format("DD/MM HH:mm")}`,
       x.sistemico && `${t("web.registo.tx.sistemico")} ${x.sistemico}`,
@@ -598,13 +606,6 @@ function FichaTX({ r, atual, onGuardar }: { r: Resposta; atual?: Tratamento; onG
   const resumo = useResumo();
   const [x, setX] = useState<Tratamento>(atual ?? {});
   const inf = x.infusao ?? { ab: [] };
-  const vezes = (n: number, mudar: (n: number) => void) => (
-    <Escolha
-      opcoes={["1×", "2×", "3×", "4×"].map((label, i) => ({ label, value: String(i + 1) }))}
-      valor={String(n)}
-      onChange={(v) => mudar(Number(v))}
-    />
-  );
   const linha = (rotulo: string, ativo: boolean, alternar: () => void, conteudo?: ReactNode) => (
     <div style={{ borderBottom: "1px solid #f0f0f0", padding: "8px 0" }}>
       <Marca ativo={ativo} onChange={alternar}>
@@ -639,23 +640,14 @@ function FichaTX({ r, atual, onGuardar }: { r: Resposta; atual?: Tratamento; onG
         !!x.ocitocina,
         () => setX({ ...x, ocitocina: x.ocitocina ? null : { vezes: 1, hora: "8h" } }),
         x.ocitocina && (
-          <>
-            {vezes(x.ocitocina.vezes, (n) => setX({ ...x, ocitocina: { ...x.ocitocina!, vezes: n } }))}
-            <Escolha
-              opcoes={HORAS.map((h) => ({ label: h, value: h }))}
-              valor={x.ocitocina.hora}
-              onChange={(h) => setX({ ...x, ocitocina: { ...x.ocitocina!, hora: h } })}
-            />
-            <Ajuda>{t(`web.registo.ocitocina.${x.ocitocina.vezes}`)}</Ajuda>
-          </>
+          <Escolha
+            opcoes={HORAS.map((h) => ({ label: h, value: h }))}
+            valor={x.ocitocina.hora}
+            onChange={(h) => setX({ ...x, ocitocina: { ...x.ocitocina!, hora: h } })}
+          />
         ),
       )}
-      {linha(
-        "PG",
-        !!x.pg,
-        () => setX({ ...x, pg: x.pg ? 0 : 1 }),
-        vezes(x.pg || 1, (n) => setX({ ...x, pg: n })),
-      )}
+      {linha("PG", !!x.pg, () => setX({ ...x, pg: x.pg ? 0 : 1 }))}
       {linha("P4", !!x.p4, () => setX({ ...x, p4: !x.p4 }))}
       {linha(
         t("web.registo.tx.infusao"),
@@ -692,8 +684,15 @@ function FichaTX({ r, atual, onGuardar }: { r: Resposta; atual?: Tratamento; onG
       {linha(
         t("web.registo.tx.lavagem"),
         !!x.lavagem,
-        () => setX({ ...x, lavagem: x.lavagem ? 0 : 1 }),
-        vezes(x.lavagem || 1, (n) => setX({ ...x, lavagem: n })),
+        () => setX({ ...x, lavagem: x.lavagem ? 0 : 1, ...(x.lavagem ? { lavagem_produtos: [], lavagem_outro: null } : {}) }),
+        <>
+          <Multiplas
+            opcoes={r.lavagens ?? ["Betadine", "Vinagre", "DMSO"]}
+            valor={x.lavagem_produtos ?? []}
+            onChange={(v) => setX({ ...x, lavagem_produtos: v })}
+          />
+          <Texto placeholder={t("web.registo.other_wash")} valor={x.lavagem_outro ?? undefined} onChange={(v) => setX({ ...x, lavagem_outro: v })} />
+        </>,
       )}
       {linha(
         t("web.registo.tx.inducao"),
