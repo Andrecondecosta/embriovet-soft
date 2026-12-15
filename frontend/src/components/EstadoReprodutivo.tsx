@@ -13,9 +13,11 @@ export interface Repro {
   embriao?: string | null;
   /** Dadora: a transferência de embrião desta inseminação. */
   transferencia?: { data: string; transferido: boolean; congelados: number } | null;
+  /** O próximo passo marcado: transferência de embrião (TE) ou diagnóstico (DG). */
+  marcado?: { tipo: "TE" | "DG"; data: string } | null;
 }
 
-/** "Gestante · D+28 ✓ 12/05", "Inseminada há 9 d · DG 22/11", "Vazia · D+14 12/05". */
+/** "Gestante · D+28 ✓ 12/05", "Inseminada há 9 d · TE 18/12", "Vazia · D+14 12/05". */
 export function useEstadoReprodutivo() {
   const t = useT();
   return (r: Repro | null | undefined): { texto: string; cor: string } | null => {
@@ -29,13 +31,14 @@ export function useEstadoReprodutivo() {
           : { texto: t("web.embryo.state.none", { data: dataCurta(tr.data) }), cor: "default" };
     const dg = r.ultimo_dg;
     const dgTexto = dg ? `${dg.etapa} ${t(`web.animal.dg_result.${dg.resultado}`)} ${dataCurta(dg.data)}` : null;
+    // O que está marcado (TE 18/12, DG 24/12) — o DG já não se calcula sozinho.
+    const marcado = r.marcado && `${r.marcado.tipo} ${dataCurta(r.marcado.data)}`;
     if (r.resultado === "gestacao_confirmada")
-      return { texto: [t("web.repro.pregnant"), r.embriao && `(${r.embriao})`, dgTexto].filter(Boolean).join(" · "), cor: "green" };
+      return { texto: [t("web.repro.pregnant"), r.embriao && `(${r.embriao})`, dgTexto, marcado].filter(Boolean).join(" · "), cor: "green" };
     if (r.resultado === "falhou") return { texto: [t("web.repro.empty"), dgTexto].filter(Boolean).join(" · "), cor: "default" };
     const dias = dayjs().startOf("day").diff(dayjs(r.data_inseminacao), "day");
-    const proximo = dgTexto ?? t("web.repro.dg_on", { data: dataCurta(dayjs(r.data_inseminacao).add(14, "day").format("YYYY-MM-DD")) });
     const inicio = r.embriao ? t("web.embryo.state.recipient", { embriao: r.embriao }) : t("web.repro.inseminated", { n: dias });
-    return { texto: `${inicio} · ${proximo}`, cor: "blue" };
+    return { texto: [inicio, marcado ?? dgTexto].filter(Boolean).join(" · "), cor: "blue" };
   };
 }
 

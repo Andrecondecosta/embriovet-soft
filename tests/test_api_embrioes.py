@@ -94,6 +94,8 @@ def test_transferir_embriao_para_a_receptora(ctx):
     p = c.get(url).json()
     assert p["dadora"]["inseminacao"]["garanhao"] == ctx["pai"] and p["dadora"]["tarefa"] is not None
     assert set(rec) <= {r["id"] for r in p["receptoras"]}
+    # O estado reprodutivo da dadora mostra a TE marcada (não um DG calculado).
+    assert estado_reprodutivo([mae])[mae]["marcado"] == {"tipo": "TE", "data": date.today().isoformat()}
 
     dia_dg = date.today() + timedelta(days=6)
     assert c.post(url, json={"embrioes": [{"receptora_id": mae, "data_diagnostico": dia_dg.isoformat()}]}).status_code == 422
@@ -119,6 +121,7 @@ def test_transferir_embriao_para_a_receptora(ctx):
     assert estado[mae]["resultado"] == "falhou"
     assert estado[mae]["transferencia"] == {"data": date.today().isoformat(), "transferido": True, "congelados": 2}
     assert estado[rec[0]]["embriao"] == f"{ctx['nome_m']} × {ctx['pai']}"
+    assert estado[rec[0]]["marcado"] == {"tipo": "DG", "data": dia_dg.isoformat()}
     # No diário clínico da receptora aparece como embrião (a mãe).
     hist = c.get(f"/api/animais/{rec[0]}/registos").json()["historico"]
     assert hist[0]["inseminacao"]["embriao_mae"] == ctx["nome_m"]

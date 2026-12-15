@@ -521,9 +521,6 @@ def test_depois_da_ovulacao_diagnostico_transferencia_ou_sem_efeito(ctx):
     assert c.post(url, json={"decisao": "sem_efeito"}).status_code == 200
     (dia, motivo), = tarefas("tratamento")
     assert dia == hoje + timedelta(days=5) and motivo.startswith("Tratamento: PG")
-    # A lista das éguas mostra a próxima consulta (o dia escolhido conta).
-    eguas = {x["id"]: x for x in c.get("/api/animais/eguas").json()}
-    assert eguas[aid]["proxima_consulta"] is not None
 
 
 def test_verificar_ovulacao_repete_ate_haver_ovulacao(ctx):

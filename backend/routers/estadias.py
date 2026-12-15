@@ -91,9 +91,8 @@ def pesquisar_animais(
 @router.get("/animais/eguas")
 def todas_as_eguas(_user: dict = Depends(get_current_user)):
     """Todas as éguas e receptoras ativas (separador Éguas): dono, se está
-    na clínica, estado reprodutivo, próxima consulta por fazer (a mais antiga,
-    em atraso incluída; o diagnóstico ou a transferência escolhidos depois da
-    ovulação também contam) e data do último registo clínico."""
+    na clínica, estado reprodutivo (com a TE / DG marcada), próxima consulta
+    por fazer (a mais antiga, em atraso incluída) e data do último registo."""
     with get_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
@@ -105,8 +104,7 @@ def todas_as_eguas(_user: dict = Depends(get_current_user)):
                        (SELECT MAX(r.data_registo) FROM registo_clinico r WHERE r.animal_id = a.id) AS ultimo_registo,
                        (SELECT MIN(t.data_tarefa) FROM trabalho_diario t
                          WHERE t.animal_id = a.id AND NOT t.concluida
-                           AND t.tipo IN ('observacao_clinica', 'primeira_observacao',
-                                          'diagnostico_gestacao', 'transferencia_embriao')) AS proxima_consulta
+                           AND t.tipo IN ('observacao_clinica', 'primeira_observacao', 'verificar_ovulacao')) AS proxima_consulta
                 FROM animais a
                 LEFT JOIN dono d ON d.id = a.dono_id
                 WHERE a.ativo = TRUE AND a.tipo IN ('egua', 'receptora')
@@ -167,6 +165,15 @@ def estado_reprodutivo(animal_ids: list[int]) -> dict[int, dict]:
                 ([r[6] for r in linhas if r[6]],),
             )
             transf = {op: {"data": dia.isoformat(), "transferido": feito, "congelados": cong} for op, dia, feito, cong in cur.fetchall()}
+            # O próximo passo marcado no Trabalho diário: transferência (TE) ou diagnóstico (DG).
+            cur.execute(
+                """SELECT DISTINCT ON (animal_id) animal_id, tipo, data_tarefa FROM trabalho_diario
+                   WHERE animal_id = ANY(%s) AND NOT concluida
+                     AND tipo IN ('transferencia_embriao', 'diagnostico_gestacao', 'confirmacao_gestacao', 'segunda_confirmacao')
+                   ORDER BY animal_id, data_tarefa, id""",
+                (animal_ids,),
+            )
+            marcado = {a: {"tipo": "TE" if tipo == "transferencia_embriao" else "DG", "data": dia.isoformat()} for a, tipo, dia in cur.fetchall()}
             return {
                 r[0]: {
                     "data_inseminacao": r[1].isoformat() if r[1] else None,
@@ -175,6 +182,7 @@ def estado_reprodutivo(animal_ids: list[int]) -> dict[int, dict]:
                     # Receptora: o embrião (mãe × pai) em vez do sémen.
                     "embriao": r[7],
                     "transferencia": transf.get(r[6]),
+                    "marcado": marcado.get(r[0]),
                 }
                 for r in linhas
             }
