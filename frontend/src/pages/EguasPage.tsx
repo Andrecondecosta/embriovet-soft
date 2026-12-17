@@ -86,9 +86,10 @@ function useEguas() {
     ],
     naClinica: (e: Egua) => (e.em_aberto ? t(`web.stays.kind.${e.em_aberto}`) : null),
     consulta: (e: Egua) => (e.proxima_consulta ? t("web.daily.mares.next_visit", { data: dataCurta(e.proxima_consulta) }) : null),
-    // Resumo do último exame (ovários e útero), como na página da TE.
-    exame: ({ ultimo_exame: d }: Egua) =>
-      d
+    // Resumo do último exame (ovários e útero), como na página da TE — só
+    // nas que têm consulta marcada.
+    exame: ({ ultimo_exame: d, proxima_consulta }: Egua) =>
+      d && proxima_consulta
         ? (["OE", "OD", "UT"] as const)
             .map((f) => resumo(d, f) && `${f}: ${resumo(d, f)}`)
             .filter(Boolean)
@@ -183,7 +184,7 @@ function EguasDesktop({ novaEgua }: { novaEgua: () => void }) {
           {
             title: t("web.embryo.col.exam"),
             key: "exame",
-            render: (_, e) => x.exame(e) ?? "—",
+            render: (_, e) => x.exame(e),
           },
           {
             title: t("web.daily.mares.col.last"),
