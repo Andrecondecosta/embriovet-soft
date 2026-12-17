@@ -87,9 +87,10 @@ function useEguas() {
     naClinica: (e: Egua) => (e.em_aberto ? t(`web.stays.kind.${e.em_aberto}`) : null),
     consulta: (e: Egua) => (e.proxima_consulta ? t("web.daily.mares.next_visit", { data: dataCurta(e.proxima_consulta) }) : null),
     // Resumo do último exame (ovários e útero), como na página da TE — só
-    // nas que têm consulta marcada.
-    exame: ({ ultimo_exame: d, proxima_consulta }: Egua) =>
-      d && proxima_consulta
+    // nas que ainda estão em trabalho: por inseminar (com consulta marcada) ou
+    // receptoras à espera de embrião; não nas inseminadas / com embrião / gestantes.
+    exame: ({ ultimo_exame: d, proxima_consulta, repro, ciclo }: Egua) =>
+      d && (proxima_consulta || ciclo) && (!repro || repro.resultado === "falhou")
         ? (["OE", "OD", "UT"] as const)
             .map((f) => resumo(d, f) && `${f}: ${resumo(d, f)}`)
             .filter(Boolean)
