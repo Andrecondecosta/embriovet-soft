@@ -92,7 +92,8 @@ def pesquisar_animais(
 def todas_as_eguas(_user: dict = Depends(get_current_user)):
     """Todas as éguas e receptoras ativas (separador Éguas): dono, se está
     na clínica, estado reprodutivo (com a TE / DG marcada), próxima consulta
-    por fazer (a mais antiga, em atraso incluída) e data do último registo."""
+    por fazer (a mais antiga, em atraso incluída), data e dados do último
+    registo (o resumo do exame)."""
     with get_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
@@ -104,14 +105,16 @@ def todas_as_eguas(_user: dict = Depends(get_current_user)):
                        (SELECT MAX(r.data_registo) FROM registo_clinico r WHERE r.animal_id = a.id) AS ultimo_registo,
                        (SELECT MIN(t.data_tarefa) FROM trabalho_diario t
                          WHERE t.animal_id = a.id AND NOT t.concluida
-                           AND t.tipo IN ('observacao_clinica', 'primeira_observacao', 'verificar_ovulacao')) AS proxima_consulta
+                           AND t.tipo IN ('observacao_clinica', 'primeira_observacao', 'verificar_ovulacao')) AS proxima_consulta,
+                       (SELECT r.dados FROM registo_clinico r WHERE r.animal_id = a.id
+                         ORDER BY r.data_registo DESC, r.id DESC LIMIT 1) AS ultimo_exame
                 FROM animais a
                 LEFT JOIN dono d ON d.id = a.dono_id
                 WHERE a.ativo = TRUE AND a.tipo IN ('egua', 'receptora')
                 ORDER BY LOWER(a.nome)
                 """
             )
-            cols = ["id", "nome", "tipo", "proprietario", "em_aberto", "ultimo_registo", "proxima_consulta"]
+            cols = ["id", "nome", "tipo", "proprietario", "em_aberto", "ultimo_registo", "proxima_consulta", "ultimo_exame"]
             itens = [dict(zip(cols, r)) for r in cur.fetchall()]
     repro = estado_reprodutivo([r["id"] for r in itens])
     from backend.routers.embrioes import dias_receptora

@@ -91,7 +91,7 @@ interface Tratamento {
   sistemico?: string | null;
   marcar?: { dias: string; data?: string | null } | null;
 }
-interface Dados {
+export interface Dados {
   OE?: Ovario;
   OD?: Ovario;
   UT?: Utero;

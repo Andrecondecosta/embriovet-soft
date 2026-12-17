@@ -2662,6 +2662,7 @@ for _k, *_txt in [
      "z. B. Ultraschall bei 2 Stutfohlen"),
     ("web.trips.notes_saved", "Notas gravadas.", "Notes saved.", "Notes enregistrées.", "Notizen gespeichert."),
     ("web.trips.edit_notes", "Notas", "Notes", "Notes", "Notizen"),
+    ("web.daily.mares.col.next", "Próxima consulta", "Next visit", "Prochaine consultation", "Nächste Untersuchung"),
     ("web.billing.include_done", "Incluir o que foi feito (deslocações) na folha", "Include what was done (trips) on the sheet",
      "Inclure les actes (déplacements) sur la feuille", "Durchgeführtes (Fahrten) auf dem Blatt aufführen"),
 ]:

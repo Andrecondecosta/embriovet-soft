@@ -16,6 +16,7 @@ import { TagReprodutivo, useEstadoReprodutivo, type Repro } from "../components/
 import { TagCiclo, useTextoCiclo, type Ciclo } from "../components/CicloReceptora";
 import type { TipoRegisto } from "./estadias/api";
 import { NovaEstadia } from "./estadias/NovaEstadia";
+import { useResumo, type Dados } from "./animal/RegistoClinico";
 
 // Todas as éguas e receptoras; tocar numa abre a ficha no Diário clínico.
 
@@ -31,6 +32,8 @@ interface Egua {
   repro: Repro | null;
   /** Receptora: dia do ciclo (D0 = ovulação). */
   ciclo?: Ciclo | null;
+  /** Dados do último registo clínico (para o resumo do exame). */
+  ultimo_exame: Dados | null;
 }
 
 const fechada = (e: Egua) => (e.em_aberto ? 0 : 1);
@@ -45,6 +48,7 @@ const comFechadasNoFim =
 function useEguas() {
   const t = useT();
   const navigate = useNavigate();
+  const resumo = useResumo();
   const q = useQuery({ queryKey: ["animais", "eguas"], queryFn: () => api<Egua[]>("/animais/eguas") });
   const [texto, setTexto] = useState("");
   // Tipo (éguas / receptoras) e situação (na clínica / externas).
@@ -82,6 +86,14 @@ function useEguas() {
     ],
     naClinica: (e: Egua) => (e.em_aberto ? t(`web.stays.kind.${e.em_aberto}`) : null),
     consulta: (e: Egua) => (e.proxima_consulta ? t("web.daily.mares.next_visit", { data: dataCurta(e.proxima_consulta) }) : null),
+    // Resumo do último exame (ovários e útero), como na página da TE.
+    exame: ({ ultimo_exame: d }: Egua) =>
+      d
+        ? (["OE", "OD", "UT"] as const)
+            .map((f) => resumo(d, f) && `${f}: ${resumo(d, f)}`)
+            .filter(Boolean)
+            .join(" · ") || null
+        : null,
     atrasada: (e: Egua) => !!e.proxima_consulta && dayjs(e.proxima_consulta).isBefore(dayjs(), "day"),
   };
 }
@@ -158,9 +170,20 @@ function EguasDesktop({ novaEgua }: { novaEgua: () => void }) {
               <Space size={4} wrap>
                 <TagReprodutivo r={e.repro} />
                 <TagCiclo c={e.ciclo} />
-                {x.consulta(e) && <Tag color={x.atrasada(e) ? "red" : "green"}>{x.consulta(e)}</Tag>}
               </Space>
             ),
+          },
+          {
+            title: t("web.daily.mares.col.next"),
+            key: "proxima",
+            width: 140,
+            sorter: comFechadasNoFim((a, b) => (a.proxima_consulta ?? "9").localeCompare(b.proxima_consulta ?? "9")),
+            render: (_, e) => (e.proxima_consulta ? <Tag color={x.atrasada(e) ? "red" : "green"}>{dataCurta(e.proxima_consulta)}</Tag> : null),
+          },
+          {
+            title: t("web.embryo.col.exam"),
+            key: "exame",
+            render: (_, e) => x.exame(e) ?? "—",
           },
           {
             title: t("web.daily.mares.col.last"),
@@ -213,7 +236,7 @@ function EguasMobile({ novaEgua }: { novaEgua: () => void }) {
             <List.Item
               key={e.id}
               arrow
-              description={[e.proprietario ?? "—", x.naClinica(e), estadoRepro(e.repro)?.texto, textoCiclo(e.ciclo)?.texto, x.consulta(e)].filter(Boolean).join(" · ")}
+              description={[e.proprietario ?? "—", x.naClinica(e), estadoRepro(e.repro)?.texto, textoCiclo(e.ciclo)?.texto, x.consulta(e), x.exame(e)].filter(Boolean).join(" · ")}
               onClick={() => x.abrir(e)}
             >
               {e.nome}
