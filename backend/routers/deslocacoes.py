@@ -66,6 +66,66 @@ def definir_clinica(d: Ponto, _user: dict = Depends(require_nivel("Gestor"))):
     return {"ok": True}
 
 
+# ── O que se fez em cada cliente (junta-se sozinho) ───────────────────────
+
+def feito_nos_clientes(cur, utilizador: str, dia: date, donos: list[int]) -> dict[int, list[str]]:
+    """O que esta pessoa fez neste dia nos cavalos de cada cliente: consultas,
+    inseminações, transferências de embrião e tarefas concluídas."""
+    from backend.routers.relatorios import _t
+
+    if not donos:
+        return {}
+    feito: dict[int, list[str]] = {}
+
+    def juntar(dono, texto):
+        lista = feito.setdefault(dono, [])
+        if texto not in lista:
+            lista.append(texto)
+
+    cur.execute(
+        """SELECT a.dono_id, a.nome FROM registo_clinico r JOIN animais a ON a.id = r.animal_id
+           WHERE r.data_registo::date = %s AND r.utilizador = %s AND a.dono_id = ANY(%s) ORDER BY r.data_registo""",
+        (dia, utilizador, donos),
+    )
+    for dono, nome in cur.fetchall():
+        juntar(dono, f"{nome} — {_t('web.trips.done.consulta')}")
+    cur.execute(
+        """SELECT a.dono_id, a.nome, MIN(i.garanhao) FROM inseminacoes i JOIN animais a ON a.id = i.animal_id_egua
+           WHERE i.data_inseminacao = %s AND i.utilizador = %s AND a.dono_id = ANY(%s) AND i.transferencia_id IS NULL
+           GROUP BY a.dono_id, a.nome, i.operation_id ORDER BY MIN(i.id)""",
+        (dia, utilizador, donos),
+    )
+    for dono, nome, garanhao in cur.fetchall():
+        juntar(dono, f"{nome} — {_t('web.trips.done.inseminacao')}" + (f" ({garanhao})" if garanhao else ""))
+    cur.execute(
+        """SELECT d.dono_id, d.nome, r.dono_id, r.nome, t.transferido
+           FROM transferencias_embriao t LEFT JOIN animais d ON d.id = t.dadora_id LEFT JOIN animais r ON r.id = t.receptora_id
+           WHERE t.data_transferencia = %s AND t.utilizador = %s ORDER BY t.id""",
+        (dia, utilizador),
+    )
+    for dd, dnome, rd, rnome, feita in cur.fetchall():
+        if dd in donos and dnome:
+            juntar(dd, f"{dnome} — {_t('web.trips.done.te' if feita else 'web.trips.done.lavado')}")
+        if rd in donos and rnome:
+            juntar(rd, f"{rnome} — {_t('web.trips.done.recebeu')}")
+    cur.execute(
+        """SELECT a.dono_id, a.nome, t.tipo, t.motivo FROM trabalho_diario t JOIN animais a ON a.id = t.animal_id
+           WHERE t.concluida AND NOT COALESCE(t.cancelada, FALSE) AND t.data_conclusao = %s AND t.concluida_por = %s
+             AND a.dono_id = ANY(%s) AND COALESCE(t.observacoes_conclusao, '') NOT LIKE 'Concluído via registo clínico%%'
+           ORDER BY t.id""",
+        (dia, utilizador, donos),
+    )
+    for dono, nome, tipo, motivo in cur.fetchall():
+        o_que = (motivo or "").removeprefix("Tratamento:").strip() if tipo == "tratamento" and motivo else _t(f"web.task.{tipo}")
+        juntar(dono, f"{nome} — {o_que}")
+    return feito
+
+
+class NotasIn(BaseModel):
+    dono_id: int
+    notas: str | None = Field(default=None, max_length=1000)
+
+
 # ── Locais (Definições › Deslocações) ─────────────────────────────────────
 
 @router.get("/locais")
@@ -367,6 +427,22 @@ def editar_partes(vid: int, d: PartesIn, user: dict = Depends(get_current_user))
     return {"ok": True}
 
 
+@router.put("/{vid:int}/notas")
+def notas(vid: int, d: NotasIn, user: dict = Depends(get_current_user)):
+    """O que mais se fez neste cliente (escrito à mão)."""
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            _sua(cur, vid, user)
+            cur.execute(
+                "UPDATE volta_km SET notas = %s WHERE volta_id = %s AND dono_id = %s",
+                ((d.notas or "").strip() or None, vid, d.dono_id),
+            )
+            if cur.rowcount == 0:
+                raise _erro(404, "web.trips.error.not_found")
+        conn.commit()
+    return {"ok": True}
+
+
 @router.post("/{vid:int}/repor")
 def repor(vid: int, user: dict = Depends(get_current_user)):
     """Volta aos km calculados (tira os acertos à mão)."""
@@ -426,13 +502,20 @@ def _listar(where: str, params: tuple) -> list[dict]:
                 })
             cur.execute(
                 """SELECT k.volta_id, k.dono_id, d.nome, k.km,
-                          EXISTS (SELECT 1 FROM faturacao_linhas f WHERE f.tipo = 'deslocacao' AND f.ref_id = k.id AND NOT f.anulada)
+                          EXISTS (SELECT 1 FROM faturacao_linhas f WHERE f.tipo = 'deslocacao' AND f.ref_id = k.id AND NOT f.anulada),
+                          k.notas
                    FROM volta_km k JOIN dono d ON d.id = k.dono_id WHERE k.volta_id = ANY(%s) ORDER BY k.km DESC""",
                 (ids,),
             )
             partes: dict[int, list] = {}
-            for vid, dono, nome, k, faturado in cur.fetchall():
-                partes.setdefault(vid, []).append({"dono_id": dono, "cliente": nome, "km": float(k), "faturado": faturado})
+            for vid, dono, nome, k, faturado, nota in cur.fetchall():
+                partes.setdefault(vid, []).append({"dono_id": dono, "cliente": nome, "km": float(k), "faturado": faturado, "notas": nota})
+            # O que se fez em cada cliente nesse dia (de quem fez a volta).
+            for vid, u, dia, *_ in voltas:
+                ps = partes.get(vid, [])
+                feito = feito_nos_clientes(cur, u, dia, [p["dono_id"] for p in ps])
+                for p in ps:
+                    p["feito"] = feito.get(p["dono_id"], [])
             clinica = _clinica(cur)
     return [
         {

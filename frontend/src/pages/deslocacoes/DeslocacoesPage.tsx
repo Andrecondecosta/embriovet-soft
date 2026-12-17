@@ -19,7 +19,7 @@ import {
   Typography,
 } from "antd";
 import { CarOutlined, DeleteOutlined, EnvironmentOutlined } from "@ant-design/icons";
-import { Button as MButton, Dialog, DotLoading, List, Popup, Stepper } from "antd-mobile";
+import { Button as MButton, Dialog, DotLoading, List, Popup, Stepper, TextArea as MTextArea } from "antd-mobile";
 
 import { api, ficouOffline } from "../../api/client";
 import { useT } from "../../i18n/I18n";
@@ -54,7 +54,16 @@ interface Volta {
   estimado: boolean;
   km_ajustado: number | null;
   paragens: Paragem[];
-  partes: { dono_id: number; cliente: string; km: number; faturado: boolean }[];
+  partes: {
+    dono_id: number;
+    cliente: string;
+    km: number;
+    faturado: boolean;
+    /** O que se fez nos cavalos deste cliente nesse dia (junta-se sozinho). */
+    feito: string[];
+    /** O que mais se fez (escrito à mão). */
+    notas: string | null;
+  }[];
   /** Km de algum cliente editados à mão. */
   partes_manuais: boolean;
   clinica: { lat: number; lng: number } | null;
@@ -312,6 +321,10 @@ function VoltaDetalhe({ v, hoje = false, embutida = false, carregando = false }:
   );
   const repor = useVoltasMutation((vid: number) => api(`/voltas/${vid}/repor`, "POST"));
   const [editarPartes, setEditarPartes] = useState<Record<number, number | null> | null>(null);
+  const [notasDe, setNotasDe] = useState<{ dono_id: number; cliente: string; texto: string } | null>(null);
+  const gravarNotas = useVoltasMutation(({ vid, dono_id, notas }: { vid: number; dono_id: number; notas: string }) =>
+    api(`/voltas/${vid}/notas`, "PUT", { dono_id, notas }),
+  );
   const donos = useOpcoes("proprietarios", true);
   const [cheguei, setCheguei] = useState(false);
   const [dono, setDono] = useState<number | null>(null);
@@ -394,8 +407,18 @@ function VoltaDetalhe({ v, hoje = false, embutida = false, carregando = false }:
           <Typography.Text type="secondary">{t("web.trips.per_client")}</Typography.Text>
           {v.partes_manuais && <Tag style={{ marginLeft: 6 }}>{t("web.trips.edited")}</Tag>}
           {v.partes.map((p) => (
-            <div key={p.dono_id}>
-              {p.cliente}: <b>{p.km} km</b> {p.faturado && <Tag color="green">{t("web.trips.invoiced")}</Tag>}
+            <div key={p.dono_id} style={{ padding: "4px 0", borderBottom: "1px solid #f5f5f5" }}>
+              <Flex justify="space-between" align="center" gap={8}>
+                <span>
+                  {p.cliente}: <b>{p.km} km</b> {p.faturado && <Tag color="green">{t("web.trips.invoiced")}</Tag>}
+                </span>
+                <Button size="small" type="link" onClick={() => setNotasDe({ dono_id: p.dono_id, cliente: p.cliente, texto: p.notas ?? "" })}>
+                  {t("web.trips.edit_notes")}
+                </Button>
+              </Flex>
+              {(p.feito.length > 0 || p.notas) && (
+                <div style={{ fontSize: 12, color: "#666" }}>{[...p.feito, ...(p.notas ? [p.notas] : [])].join(" · ")}</div>
+              )}
             </div>
           ))}
           {!aberta && !faturada && (
@@ -561,6 +584,46 @@ function VoltaDetalhe({ v, hoje = false, embutida = false, carregando = false }:
     </Modal>
   );
 
+  const fazerNotas = () => {
+    if (v && notasDe) gravarNotas.mutate({ vid: v.id, dono_id: notasDe.dono_id, notas: notasDe.texto }, { onSuccess: () => setNotasDe(null) });
+  };
+  const janelaNotas = isMobile ? (
+    <Popup visible={!!notasDe} onMaskClick={() => setNotasDe(null)} bodyStyle={{ borderTopLeftRadius: 12, borderTopRightRadius: 12, padding: 16 }}>
+      <div style={{ fontWeight: 600, marginBottom: 8 }}>{notasDe?.cliente}</div>
+      <MTextArea
+        rows={4}
+        maxLength={1000}
+        value={notasDe?.texto ?? ""}
+        onChange={(x) => setNotasDe((n) => n && { ...n, texto: x })}
+        placeholder={t("web.trips.notes_ph")}
+        style={{ border: "1px solid #ddd", borderRadius: 6, padding: 8 }}
+      />
+      <MButton block color="primary" loading={gravarNotas.isPending} style={{ marginTop: 12 }} onClick={fazerNotas}>
+        {t("web.trips.save")}
+      </MButton>
+    </Popup>
+  ) : (
+    <Modal
+      open={!!notasDe}
+      title={`${t("web.trips.notes")} — ${notasDe?.cliente ?? ""}`}
+      onCancel={() => setNotasDe(null)}
+      onOk={fazerNotas}
+      okText={t("web.trips.save")}
+      cancelText={t("web.common.cancel")}
+      confirmLoading={gravarNotas.isPending}
+      destroyOnHidden
+    >
+      <Input.TextArea
+        rows={4}
+        maxLength={1000}
+        showCount
+        value={notasDe?.texto ?? ""}
+        onChange={(e) => setNotasDe((n) => n && { ...n, texto: e.target.value })}
+        placeholder={t("web.trips.notes_ph")}
+      />
+    </Modal>
+  );
+
   if (carregando) return isMobile ? <DotLoading /> : <Card size="small" loading />;
   if (embutida)
     return (
@@ -568,6 +631,7 @@ function VoltaDetalhe({ v, hoje = false, embutida = false, carregando = false }:
         {corpo}
         {acertarKm}
         {janelaPartes}
+      {janelaNotas}
       </div>
     );
   return isMobile ? (
@@ -579,6 +643,7 @@ function VoltaDetalhe({ v, hoje = false, embutida = false, carregando = false }:
       {escolherCliente}
       {acertarKm}
       {janelaPartes}
+      {janelaNotas}
     </div>
   ) : (
     <Card size="small" title={<Space><CarOutlined />{titulo}</Space>}>
@@ -586,6 +651,7 @@ function VoltaDetalhe({ v, hoje = false, embutida = false, carregando = false }:
       {escolherCliente}
       {acertarKm}
       {janelaPartes}
+      {janelaNotas}
     </Card>
   );
 }

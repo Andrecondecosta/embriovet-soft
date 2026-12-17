@@ -163,3 +163,24 @@ def test_locais_dos_cavalos_externos(volta):
     # A localização da clínica muda-se (Gestor).
     assert c.put("/api/voltas/clinica", json={"lat": 41.5, "lng": -8.3}).status_code == 200
     assert c.get("/api/voltas/clinica").json() == {"lat": 41.5, "lng": -8.3}
+
+
+def test_o_que_foi_feito_no_cliente_e_notas(volta):
+    from tests.test_api_registo_clinico import _registo
+
+    c = volta["c"]
+    aid, dono = _externa(volta, "Feito")
+    _exec("UPDATE animais SET dono_id = %s WHERE id = %s", (dono, aid))
+    assert c.post(f"/api/animais/{aid}/registos", json=_registo(CER={"grau": 2})).status_code == 201
+    c.post("/api/voltas/paragem", json={"animal_id": aid, "lat": 41.0 + 8 * K, "lng": -8.0})
+    v = c.get("/api/voltas/hoje").json()
+    c.post(f"/api/voltas/{v['id']}/terminar", json={})
+    nome = _todas("SELECT nome FROM animais WHERE id = %s", (aid,))[0][0]
+    parte = next(p for p in c.get("/api/voltas/hoje").json()["partes"] if p["dono_id"] == dono)
+    assert parte["feito"] == [f"{nome} — Consulta"]
+    assert c.put(f"/api/voltas/{v['id']}/notas", json={"dono_id": dono, "notas": " Ecografia à poldra "}).status_code == 200
+    # Vai na linha da faturação (detalhe), para pôr ou não na folha.
+    hoje = date.today().isoformat()
+    _exec("UPDATE usuarios SET acesso_faturacao = 'editar' WHERE username LIKE '__api_test__%%'")
+    linha = c.get("/api/faturacao/por-faturar", params={"inicio": hoje, "fim": hoje, "tipo": "deslocacao", "dono_id": dono}).json()[0]
+    assert linha["detalhe"] == [f"{nome} — Consulta", "Ecografia à poldra"]

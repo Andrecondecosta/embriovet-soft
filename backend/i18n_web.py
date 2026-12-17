@@ -2650,3 +2650,20 @@ for _k, *_txt in [
 ]:
     for _lang, _v in zip(("pt-PT", "en", "fr", "de"), _txt):
         WEB_TRANSLATIONS[_lang].setdefault(_k, _v)
+for _k, *_txt in [
+    ("web.trips.done.consulta", "Consulta", "Visit", "Consultation", "Untersuchung"),
+    ("web.trips.done.inseminacao", "Inseminação", "Insemination", "Insémination", "Besamung"),
+    ("web.trips.done.te", "Transferência de embrião", "Embryo transfer", "Transfert d’embryon", "Embryotransfer"),
+    ("web.trips.done.lavado", "Lavado (sem embrião transferido)", "Flush (no embryo transferred)", "Lavage (sans transfert)", "Spülung (kein Transfer)"),
+    ("web.trips.done.recebeu", "Recebeu embrião", "Received embryo", "A reçu un embryon", "Embryo erhalten"),
+    ("web.trips.done_title", "O que foi feito", "What was done", "Ce qui a été fait", "Was gemacht wurde"),
+    ("web.trips.notes", "Notas (o que mais se fez)", "Notes (what else was done)", "Notes (autres actes)", "Notizen (weiteres)"),
+    ("web.trips.notes_ph", "Ex.: ecografia a 2 poldras, aconselhamento", "E.g. scan of 2 fillies, advice", "Ex. : échographie de 2 pouliches",
+     "z. B. Ultraschall bei 2 Stutfohlen"),
+    ("web.trips.notes_saved", "Notas gravadas.", "Notes saved.", "Notes enregistrées.", "Notizen gespeichert."),
+    ("web.trips.edit_notes", "Notas", "Notes", "Notes", "Notizen"),
+    ("web.billing.include_done", "Incluir o que foi feito (deslocações) na folha", "Include what was done (trips) on the sheet",
+     "Inclure les actes (déplacements) sur la feuille", "Durchgeführtes (Fahrten) auf dem Blatt aufführen"),
+]:
+    for _lang, _v in zip(("pt-PT", "en", "fr", "de"), _txt):
+        WEB_TRANSLATIONS[_lang].setdefault(_k, _v)

@@ -14,6 +14,8 @@ export interface PorFaturar {
   fim: string;
   dias: number;
   quantidade: number;
+  /** Deslocação: o que se fez no cliente nesse dia (e as notas). */
+  detalhe?: string[];
   // Estadia
   entrada?: string;
   saida?: string | null;

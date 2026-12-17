@@ -301,7 +301,7 @@ def _embrioes(cur, inicio: date, fim: date, dono_id: int | None, ids: list[int] 
 def _deslocacoes(cur, inicio: date, fim: date, dono_id: int | None, ids: list[int] | None = None) -> list[dict]:
     cur.execute(
         """
-        SELECT k.id, k.dono_id, d.nome, v.data, k.km, COALESCE(u.nome_completo, v.utilizador)
+        SELECT k.id, k.dono_id, d.nome, v.data, k.km, COALESCE(u.nome_completo, v.utilizador), v.utilizador, k.notas
         FROM volta_km k
         JOIN voltas v ON v.id = k.volta_id
         JOIN dono d ON d.id = k.dono_id
@@ -314,12 +314,22 @@ def _deslocacoes(cur, inicio: date, fim: date, dono_id: int | None, ids: list[in
         """,
         {"inicio": inicio, "fim": fim, "dono": dono_id, "ids": ids},
     )
+    linhas = cur.fetchall()
+    # O que se fez no cliente nesse dia (vai na folha para faturar se se quiser).
+    from backend.routers.deslocacoes import feito_nos_clientes
+
+    feito: dict[tuple, dict[int, list[str]]] = {}
+    for _kid, dono, _n, dia, _k, _q, user, _nota in linhas:
+        feito.setdefault((user, dia), {}).setdefault(dono, [])
+    for (user, dia), d in feito.items():
+        feito[(user, dia)] = feito_nos_clientes(cur, user, dia, list(d))
     return [
         {
             "tipo": "deslocacao", "ref_id": kid, "dono_id": dono, "dono_nome": nome,
             "descricao": f"Deslocação {dia:%d/%m/%Y} · {quem}", "km": float(k), "limite": (dia, dia),
+            "detalhe": [*feito[(user, dia)].get(dono, []), *([nota] if nota else [])],
         }
-        for kid, dono, nome, dia, k, quem in cur.fetchall()
+        for kid, dono, nome, dia, k, quem, user, nota in linhas
     ]
 
 

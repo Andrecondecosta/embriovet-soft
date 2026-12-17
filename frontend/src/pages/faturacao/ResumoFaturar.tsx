@@ -5,6 +5,7 @@ import {
   Alert,
   Button,
   Card,
+  Checkbox,
   DatePicker,
   Flex,
   Input,
@@ -18,6 +19,7 @@ import {
 import { FilePdfOutlined } from "@ant-design/icons";
 import {
   Button as MButton,
+  Checkbox as MCheckbox,
   Dialog,
   Input as MInput,
   List,
@@ -136,6 +138,13 @@ export function ResumoFaturar({
   const [obs, setObs] = useState("");
   const [erro, setErro] = useState<string | null>(null);
   const [imprimir, setImprimir] = useState(false);
+  // Deslocações: pôr ou não o que se fez em cada cliente na folha.
+  const [comDetalhe, setComDetalhe] = useState(false);
+  const temDetalhe = selecionadas.some((l) => l.tipo === "deslocacao");
+  const detalhe = (l: PorFaturar) =>
+    comDetalhe && l.detalhe?.length ? (
+      <div style={{ fontSize: 12, color: "#666", marginTop: 2 }}>{l.detalhe.join(" · ")}</div>
+    ) : null;
   // "Só ver": vê o resumo e tira o PDF, mas não marca como faturado.
   const podeEditar = useUser().acesso_faturacao === "editar";
 
@@ -453,6 +462,7 @@ export function ResumoFaturar({
     <FolhaImpressao
       grupos={grupos}
       donos={donos}
+      comDetalhe={comDetalhe}
       onFim={() => setImprimir(false)}
     />
   );
@@ -478,6 +488,13 @@ export function ResumoFaturar({
           <div style={{ padding: "8px 12px", color: "#999", fontSize: 13 }}>
             {t("web.billing.review_help")}
           </div>
+          {temDetalhe && (
+            <div style={{ padding: "0 12px 8px" }}>
+              <MCheckbox checked={comDetalhe} onChange={setComDetalhe}>
+                {t("web.billing.include_done")}
+              </MCheckbox>
+            </div>
+          )}
           {periodo && limites && (
             <List header={t("web.billing.period_to_bill")}>
               <DataMobile
@@ -541,6 +558,7 @@ export function ResumoFaturar({
                     }
                   >
                     {l.descricao}
+                    {detalhe(l)}
                   </List.Item>
                   {editar === l.k && (
                     <>
@@ -670,6 +688,11 @@ export function ResumoFaturar({
         <Typography.Paragraph type="secondary">
           {t("web.billing.review_help")}
         </Typography.Paragraph>
+        {temDetalhe && (
+          <Checkbox checked={comDetalhe} onChange={(e) => setComDetalhe(e.target.checked)} style={{ marginBottom: 12 }}>
+            {t("web.billing.include_done")}
+          </Checkbox>
+        )}
         {periodo && (
           <Space wrap style={{ marginBottom: 12 }}>
             <Typography.Text strong>
@@ -766,6 +789,7 @@ export function ResumoFaturar({
                             {tx.tipo(l)}
                           </Tag>
                           {l.descricao}
+                          {detalhe(l)}
                           {antesDaEntrada(l) && (
                             <Tag color="blue" style={{ marginLeft: 6 }}>
                               {t("web.billing.before_entry", {
@@ -886,10 +910,12 @@ function DataMobile({
 function FolhaImpressao({
   grupos,
   donos,
+  comDetalhe = false,
   onFim,
 }: {
   grupos: Grupo[];
   donos: Map<number, DonoFat>;
+  comDetalhe?: boolean;
   onFim: () => void;
 }) {
   const t = useT();
@@ -1038,6 +1064,7 @@ function FolhaImpressao({
                   <tr key={`${l.tipo}-${l.ref_id}-${l.inicio}`}>
                     <td style={celula}>
                       {tx.tipo(l)} — {l.descricao}
+                      {comDetalhe && l.detalhe?.length ? <div style={{ fontSize: 11, color: "#555" }}>{l.detalhe.join(" · ")}</div> : null}
                     </td>
                     <td style={celula}>
                       {dataCurta(l.inicio)} – {dataCurta(l.fim)}
