@@ -129,3 +129,25 @@ def test_cheguei_no_computador_usa_o_ponto_do_cliente_e_o_dia_escolhido(volta):
     p = _todas("SELECT lat, lng, origem_ponto FROM volta_paragens WHERE id = %s", (r["paragem_id"],))[0]
     assert (float(p[0]), float(p[1]), p[2]) == (41.2, -8.1, "cliente")
     assert _todas("SELECT data FROM voltas WHERE id = %s", (r["volta_id"],))[0][0] == ontem.date()
+
+
+def test_editar_km_de_cada_cliente(volta):
+    c = volta["c"]
+    a1, d1 = _externa(volta, "EdA")
+    a2, d2 = _externa(volta, "EdB")
+    c.post("/api/voltas/paragem", json={"animal_id": a1, "lat": 41.0 + 5 * K, "lng": -8.0})
+    c.post("/api/voltas/paragem", json={"animal_id": a2, "lat": 41.0 + 20 * K, "lng": -8.0})
+    v = c.get("/api/voltas/hoje").json()
+    c.post(f"/api/voltas/{v['id']}/terminar", json={})
+    assert c.put(f"/api/voltas/{v['id']}/partes", json={"partes": [{"dono_id": d1, "km": 12.34}]}).status_code == 200
+    v = c.get("/api/voltas/hoje").json()
+    assert v["partes_manuais"] is True and {p["dono_id"]: p["km"] for p in v["partes"]}[d1] == 12.3
+    # Recalcular (ex.: tirar/juntar paragem) não mexe no que se editou.
+    c.post(f"/api/voltas/{v['id']}/calcular")
+    assert {p["dono_id"]: p["km"] for p in c.get("/api/voltas/hoje").json()["partes"]}[d1] == 12.3
+    # 0 km tira o cliente; repor volta ao calculado.
+    c.put(f"/api/voltas/{v['id']}/partes", json={"partes": [{"dono_id": d2, "km": 0}]})
+    assert d2 not in {p["dono_id"] for p in c.get("/api/voltas/hoje").json()["partes"]}
+    c.post(f"/api/voltas/{v['id']}/repor")
+    v = c.get("/api/voltas/hoje").json()
+    assert v["partes_manuais"] is False and {p["dono_id"] for p in v["partes"]} == {d1, d2}

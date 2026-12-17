@@ -55,6 +55,8 @@ interface Volta {
   km_ajustado: number | null;
   paragens: Paragem[];
   partes: { dono_id: number; cliente: string; km: number; faturado: boolean }[];
+  /** Km de algum cliente editados à mão. */
+  partes_manuais: boolean;
   clinica: { lat: number; lng: number } | null;
 }
 
@@ -81,7 +83,9 @@ const linkMapa = (v: Volta) => {
   return pts.length > 2 ? `https://www.google.com/maps/dir/${pts.map((p) => `${p.lat},${p.lng}`).join("/")}` : null;
 };
 
-const kmFinal = (v: Volta) => v.km_ajustado ?? v.km;
+// Com km de clientes editados à mão, o total é a soma deles.
+const kmFinal = (v: Volta) =>
+  v.partes_manuais ? Math.round(v.partes.reduce((s, p) => s + p.km, 0) * 10) / 10 : (v.km_ajustado ?? v.km);
 
 /** As ações da volta de hoje: iniciar, "Cheguei a…", terminar. */
 function useAcoesHoje() {
@@ -294,6 +298,11 @@ function VoltaDetalhe({ v, hoje = false, embutida = false, carregando = false }:
   const { iniciar, chegar, terminar } = useAcoesHoje();
   const tirar = useVoltasMutation(({ vid, pid }: { vid: number; pid: number }) => api(`/voltas/${vid}/paragens/${pid}`, "DELETE"));
   const ajustar = useVoltasMutation(({ vid, km }: { vid: number; km: number | null }) => api(`/voltas/${vid}/km`, "PUT", { km }));
+  const gravarPartes = useVoltasMutation(({ vid, partes }: { vid: number; partes: { dono_id: number; km: number }[] }) =>
+    api(`/voltas/${vid}/partes`, "PUT", { partes }),
+  );
+  const repor = useVoltasMutation((vid: number) => api(`/voltas/${vid}/repor`, "POST"));
+  const [editarPartes, setEditarPartes] = useState<Record<number, number | null> | null>(null);
   const donos = useOpcoes("proprietarios", true);
   const [cheguei, setCheguei] = useState(false);
   const [dono, setDono] = useState<number | null>(null);
@@ -374,11 +383,26 @@ function VoltaDetalhe({ v, hoje = false, embutida = false, carregando = false }:
       {v && v.partes.length > 0 && (
         <div>
           <Typography.Text type="secondary">{t("web.trips.per_client")}</Typography.Text>
+          {v.partes_manuais && <Tag style={{ marginLeft: 6 }}>{t("web.trips.edited")}</Tag>}
           {v.partes.map((p) => (
             <div key={p.dono_id}>
               {p.cliente}: <b>{p.km} km</b> {p.faturado && <Tag color="green">{t("web.trips.invoiced")}</Tag>}
             </div>
           ))}
+          {!aberta && !faturada && (
+            <Space style={{ marginTop: 4 }} wrap>
+              <Button size="small" onClick={() => setEditarPartes(Object.fromEntries(v.partes.map((p) => [p.dono_id, p.km])))}>
+                {t("web.trips.edit_clients")}
+              </Button>
+              {(v.partes_manuais || v.km_ajustado != null) && (
+                <Popconfirm title={t("web.trips.reset_confirm")} okText={t("web.trips.reset")} cancelText={t("web.common.cancel")} onConfirm={() => repor.mutate(v.id)}>
+                  <Button size="small" type="link">
+                    {t("web.trips.reset")}
+                  </Button>
+                </Popconfirm>
+              )}
+            </Space>
+          )}
         </div>
       )}
       {v && (
@@ -474,12 +498,67 @@ function VoltaDetalhe({ v, hoje = false, embutida = false, carregando = false }:
     </Modal>
   );
 
+  const fazerPartes = () => {
+    if (!v || !editarPartes) return;
+    const partes = v.partes
+      .filter((p) => editarPartes[p.dono_id] != null && editarPartes[p.dono_id] !== p.km)
+      .map((p) => ({ dono_id: p.dono_id, km: editarPartes[p.dono_id] ?? 0 }));
+    if (!partes.length) return setEditarPartes(null);
+    gravarPartes.mutate({ vid: v.id, partes }, { onSuccess: () => setEditarPartes(null) });
+  };
+  const linhasPartes = v?.partes.map((p) => (
+    <Flex key={p.dono_id} justify="space-between" align="center" gap={8} style={{ padding: "4px 0" }}>
+      <span>{p.cliente}</span>
+      {isMobile ? (
+        <Stepper min={0} max={2000} step={0.5} digits={1} value={editarPartes?.[p.dono_id] ?? 0} onChange={(x) => setEditarPartes((e) => ({ ...e, [p.dono_id]: x }))} />
+      ) : (
+        <InputNumber
+          min={0}
+          max={2000}
+          step={0.5}
+          precision={1}
+          addonAfter="km"
+          style={{ width: 140 }}
+          value={editarPartes?.[p.dono_id] ?? null}
+          onChange={(x) => setEditarPartes((e) => ({ ...e, [p.dono_id]: x }))}
+        />
+      )}
+    </Flex>
+  ));
+  const janelaPartes = isMobile ? (
+    <Popup visible={!!editarPartes} onMaskClick={() => setEditarPartes(null)} bodyStyle={{ borderTopLeftRadius: 12, borderTopRightRadius: 12, padding: 16 }}>
+      <div style={{ fontWeight: 600, marginBottom: 8 }}>{t("web.trips.edit_clients")}</div>
+      {linhasPartes}
+      <div style={{ fontSize: 12, color: "#999", marginTop: 8 }}>{t("web.trips.edit_clients_help")}</div>
+      <MButton block color="primary" loading={gravarPartes.isPending} style={{ marginTop: 12 }} onClick={fazerPartes}>
+        {t("web.trips.save")}
+      </MButton>
+    </Popup>
+  ) : (
+    <Modal
+      open={!!editarPartes}
+      title={t("web.trips.edit_clients")}
+      onCancel={() => setEditarPartes(null)}
+      onOk={fazerPartes}
+      okText={t("web.trips.save")}
+      cancelText={t("web.common.cancel")}
+      confirmLoading={gravarPartes.isPending}
+      destroyOnHidden
+    >
+      {linhasPartes}
+      <Typography.Paragraph type="secondary" style={{ marginTop: 8, marginBottom: 0 }}>
+        {t("web.trips.edit_clients_help")}
+      </Typography.Paragraph>
+    </Modal>
+  );
+
   if (carregando) return isMobile ? <DotLoading /> : <Card size="small" loading />;
   if (embutida)
     return (
       <div style={{ padding: isMobile ? 16 : 0 }}>
         {corpo}
         {acertarKm}
+        {janelaPartes}
       </div>
     );
   return isMobile ? (
@@ -490,12 +569,14 @@ function VoltaDetalhe({ v, hoje = false, embutida = false, carregando = false }:
       {corpo}
       {escolherCliente}
       {acertarKm}
+      {janelaPartes}
     </div>
   ) : (
     <Card size="small" title={<Space><CarOutlined />{titulo}</Space>}>
       {corpo}
       {escolherCliente}
       {acertarKm}
+      {janelaPartes}
     </Card>
   );
 }

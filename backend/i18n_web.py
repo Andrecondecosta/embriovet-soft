@@ -2614,3 +2614,16 @@ for _k, *_txt in [
 ]:
     for _lang, _v in zip(("pt-PT", "en", "fr", "de"), _txt):
         WEB_TRANSLATIONS[_lang].setdefault(_k, _v)
+for _k, *_txt in [
+    ("web.trips.edit_clients", "Editar km dos clientes", "Edit clients' km", "Modifier les km des clients", "Km der Kunden bearbeiten"),
+    ("web.trips.edit_clients_help", "Os km que mudar ficam assim, mesmo que a volta se recalcule. 0 tira o cliente desta volta.",
+     "The km you change stay as set, even if the trip is recalculated. 0 removes the client from this trip.",
+     "Les km modifiés restent ainsi, même si la tournée est recalculée. 0 retire le client.",
+     "Geänderte km bleiben so, auch bei Neuberechnung. 0 entfernt den Kunden."),
+    ("web.trips.edited", "editado à mão", "edited by hand", "modifié à la main", "manuell bearbeitet"),
+    ("web.trips.reset", "Repor o calculado", "Reset to calculated", "Revenir au calcul", "Auf berechnet zurücksetzen"),
+    ("web.trips.reset_confirm", "Voltar aos km calculados (perde os acertos à mão)?", "Go back to the calculated km (drops manual edits)?",
+     "Revenir aux km calculés (perd les modifications) ?", "Zu den berechneten km zurück (manuelle Änderungen gehen verloren)?"),
+]:
+    for _lang, _v in zip(("pt-PT", "en", "fr", "de"), _txt):
+        WEB_TRANSLATIONS[_lang].setdefault(_k, _v)

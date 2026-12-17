@@ -215,8 +215,8 @@ def recalcular(vid: int) -> None:
                 (vid,),
             )
             paragens = [(dono, (float(lat), float(lng))) for dono, lat, lng in cur.fetchall()]
-            cur.execute("SELECT km_ajustado FROM voltas WHERE id = %s", (vid,))
-            ajustado = cur.fetchone()[0]
+            cur.execute("SELECT km_ajustado, partes_manuais FROM voltas WHERE id = %s", (vid,))
+            ajustado, manuais = cur.fetchone()
     if not base:
         return
     r = calculo.calcular(base, paragens)
@@ -229,6 +229,15 @@ def recalcular(vid: int) -> None:
                 "UPDATE voltas SET km = %s, km_estimado = %s, calculada_em = NOW() WHERE id = %s",
                 (r["km"], r["estimado"], vid),
             )
+            # Km editados à mão: ficam como estão (só entram clientes novos, com o calculado).
+            if manuais:
+                for dono, k in partes.items():
+                    cur.execute(
+                        "INSERT INTO volta_km (volta_id, dono_id, km) VALUES (%s, %s, %s) ON CONFLICT (volta_id, dono_id) DO NOTHING",
+                        (vid, dono, k),
+                    )
+                conn.commit()
+                return
             # A mesma linha por cliente (o id é o que fica na faturação).
             cur.execute("DELETE FROM volta_km WHERE volta_id = %s AND NOT (dono_id = ANY(%s))", (vid, list(partes) or [0]))
             for dono, k in partes.items():
@@ -285,7 +294,49 @@ def ajustar_km(vid: int, d: KmIn, user: dict = Depends(get_current_user)):
     with get_connection() as conn:
         with conn.cursor() as cur:
             _sua(cur, vid, user, editar=True)
-            cur.execute("UPDATE voltas SET km_ajustado = %s WHERE id = %s", (d.km, vid))
+            # Acertar o total reparte de novo (deixa de haver km por cliente à mão).
+            cur.execute("UPDATE voltas SET km_ajustado = %s, partes_manuais = FALSE WHERE id = %s", (d.km, vid))
+        conn.commit()
+    recalcular(vid)
+    return {"ok": True}
+
+
+class Parte(BaseModel):
+    dono_id: int
+    km: float = Field(ge=0, le=2000)
+
+
+class PartesIn(BaseModel):
+    """Km de cada cliente editados à mão (0 tira o cliente desta volta)."""
+    partes: list[Parte] = Field(min_length=1, max_length=50)
+
+
+@router.put("/{vid:int}/partes")
+def editar_partes(vid: int, d: PartesIn, user: dict = Depends(get_current_user)):
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            _sua(cur, vid, user, editar=True)
+            for p in d.partes:
+                if p.km <= 0:
+                    cur.execute("DELETE FROM volta_km WHERE volta_id = %s AND dono_id = %s", (vid, p.dono_id))
+                    continue
+                cur.execute(
+                    """INSERT INTO volta_km (volta_id, dono_id, km) VALUES (%s, %s, %s)
+                       ON CONFLICT (volta_id, dono_id) DO UPDATE SET km = EXCLUDED.km""",
+                    (vid, p.dono_id, round(p.km, 1)),
+                )
+            cur.execute("UPDATE voltas SET partes_manuais = TRUE WHERE id = %s", (vid,))
+        conn.commit()
+    return {"ok": True}
+
+
+@router.post("/{vid:int}/repor")
+def repor(vid: int, user: dict = Depends(get_current_user)):
+    """Volta aos km calculados (tira os acertos à mão)."""
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            _sua(cur, vid, user, editar=True)
+            cur.execute("UPDATE voltas SET partes_manuais = FALSE, km_ajustado = NULL WHERE id = %s", (vid,))
         conn.commit()
     recalcular(vid)
     return {"ok": True}
@@ -317,7 +368,7 @@ def _listar(where: str, params: tuple) -> list[dict]:
         with conn.cursor() as cur:
             cur.execute(
                 f"""SELECT v.id, v.utilizador, v.data, v.iniciada_em, v.terminada_em, v.km, v.km_estimado, v.km_ajustado,
-                           (SELECT nome_completo FROM usuarios u WHERE u.username = v.utilizador)
+                           (SELECT nome_completo FROM usuarios u WHERE u.username = v.utilizador), v.partes_manuais
                     FROM voltas v WHERE {where} ORDER BY v.data DESC, v.id DESC""",
                 params,
             )
@@ -352,10 +403,10 @@ def _listar(where: str, params: tuple) -> list[dict]:
             "iniciada_em": ini.isoformat() if ini else None, "terminada_em": fim.isoformat() if fim else None,
             "km": float(k) if k is not None else None, "estimado": est,
             "km_ajustado": float(aj) if aj is not None else None,
-            "paragens": paragens.get(vid, []), "partes": partes.get(vid, []),
+            "paragens": paragens.get(vid, []), "partes": partes.get(vid, []), "partes_manuais": manuais,
             "clinica": {"lat": clinica[0], "lng": clinica[1]} if clinica else None,
         }
-        for vid, u, dia, ini, fim, k, est, aj, nome in voltas
+        for vid, u, dia, ini, fim, k, est, aj, nome, manuais in voltas
     ]
 
 
