@@ -29,7 +29,7 @@ from datetime import date, datetime, timedelta
 
 from modules.db import get_connection
 
-TIPOS = ("estadia", "armazenamento", "embriao")
+TIPOS = ("estadia", "armazenamento", "embriao", "deslocacao")
 
 
 def _menos(intervalo: tuple[date, date], cobertos: list[tuple[date, date]]) -> list[tuple[date, date]]:
@@ -296,8 +296,39 @@ def _embrioes(cur, inicio: date, fim: date, dono_id: int | None, ids: list[int] 
     return itens
 
 
-_QTD = {"estadia": _qtd_estadia, "armazenamento": _qtd_lote, "embriao": _qtd_estadia}
-_BUSCA = {"estadia": _estadias, "armazenamento": _lotes, "embriao": _embrioes}
+# ── Deslocações (km de cada cliente em cada volta) ─────────────────────────
+
+def _deslocacoes(cur, inicio: date, fim: date, dono_id: int | None, ids: list[int] | None = None) -> list[dict]:
+    cur.execute(
+        """
+        SELECT k.id, k.dono_id, d.nome, v.data, k.km, COALESCE(u.nome_completo, v.utilizador)
+        FROM volta_km k
+        JOIN voltas v ON v.id = k.volta_id
+        JOIN dono d ON d.id = k.dono_id
+        LEFT JOIN usuarios u ON u.username = v.utilizador
+        WHERE v.data BETWEEN %(inicio)s AND %(fim)s AND v.terminada_em IS NOT NULL AND k.km > 0
+          AND (%(dono)s::int IS NULL OR k.dono_id = %(dono)s)
+          AND NOT COALESCE(d.da_clinica, FALSE)
+          AND (%(ids)s::int[] IS NULL OR k.id = ANY(%(ids)s))
+        ORDER BY d.nome, v.data, k.id
+        """,
+        {"inicio": inicio, "fim": fim, "dono": dono_id, "ids": ids},
+    )
+    return [
+        {
+            "tipo": "deslocacao", "ref_id": kid, "dono_id": dono, "dono_nome": nome,
+            "descricao": f"Deslocação {dia:%d/%m/%Y} · {quem}", "km": float(k), "limite": (dia, dia),
+        }
+        for kid, dono, nome, dia, k, quem in cur.fetchall()
+    ]
+
+
+def _qtd_deslocacao(item: dict, a: date, b: date) -> float:
+    return item["km"] if a <= item["limite"][0] <= b else 0
+
+
+_QTD = {"estadia": _qtd_estadia, "armazenamento": _qtd_lote, "embriao": _qtd_estadia, "deslocacao": _qtd_deslocacao}
+_BUSCA = {"estadia": _estadias, "armazenamento": _lotes, "embriao": _embrioes, "deslocacao": _deslocacoes}
 
 
 def _tracos(item: dict, a: date, b: date):
@@ -325,8 +356,9 @@ def _linhas(itens: list[dict], faturados: dict[int, list], tipo: str) -> list[di
                 dias = (tb - ta).days + 1
                 if palhetas == 0:
                     continue
-                out.append({**base, "inicio": ta, "fim": tb, "dias": dias, "palhetas": palhetas,
-                            "quantidade": dias * palhetas if palhetas else dias})
+                # Deslocações: a quantidade são os km (um dia, uma volta).
+                qtd = it["km"] if tipo == "deslocacao" else dias * palhetas if palhetas else dias
+                out.append({**base, "inicio": ta, "fim": tb, "dias": dias, "palhetas": palhetas, "quantidade": qtd})
     return out
 
 
@@ -345,6 +377,9 @@ def por_faturar(inicio: date, fim: date, dono_id: int | None = None, tipo: str |
             if tipo in (None, "embriao"):
                 itens = _embrioes(cur, inicio, fim, dono_id)
                 out += _linhas(itens, _faturados(cur, "embriao", [i["ref_id"] for i in itens]), "embriao")
+            if tipo in (None, "deslocacao"):
+                itens = _deslocacoes(cur, inicio, fim, dono_id)
+                out += _linhas(itens, _faturados(cur, "deslocacao", [i["ref_id"] for i in itens]), "deslocacao")
     return out
 
 
@@ -607,12 +642,12 @@ def em_atraso() -> list[dict]:
     dias_semen: dict = defaultdict(set)
     for l in por_faturar(INICIO_HISTORICO, hoje):
         d = donos.setdefault(l["dono_id"], {"dono_id": l["dono_id"], "dono_nome": l["dono_nome"],
-                                            "estadia": None, "armazenamento": None, "embriao": None})
+                                            "estadia": None, "armazenamento": None, "embriao": None, "deslocacao": None})
         c = d[l["tipo"]] = d[l["tipo"]] or {"desde": l["inicio"], "dias": 0, "itens": set()}
         c["desde"] = min(c["desde"], l["inicio"])
         c["itens"].add(l["ref_id"])
         if l["tipo"] != "armazenamento":
-            c["dias"] += l["dias"]
+            c["dias"] += l["quantidade"] if l["tipo"] == "deslocacao" else l["dias"]
         else:
             dias_semen[l["dono_id"]].update(range(l["inicio"].toordinal(), l["fim"].toordinal() + 1))
     for dono_id, dias in dias_semen.items():

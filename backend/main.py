@@ -19,7 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from backend.config import FRONTEND_DIST, IS_RENDER
 from backend.deps import pode_escrever
 from backend.offline import pedidos_offline
-from backend.routers import animais, auth, consultas, embrioes, offline_pacote, localizacao, registo_clinico, dashboard, definicoes, estadias, faturacao, importar, inseminacoes, relatorios, trabalho, mapa, opcoes, owners, public, stock, transferencias
+from backend.routers import animais, auth, consultas, deslocacoes, embrioes, offline_pacote, localizacao, registo_clinico, dashboard, definicoes, estadias, faturacao, importar, inseminacoes, relatorios, trabalho, mapa, opcoes, owners, public, stock, transferencias
 
 # A documentação da API só fora do Render (em produção não fica pública).
 _DOCS = not IS_RENDER
@@ -78,6 +78,7 @@ app.include_router(consultas.router, dependencies=ESCRITA)
 app.include_router(embrioes.router, dependencies=ESCRITA)
 app.include_router(embrioes.embrioes_router, dependencies=ESCRITA)
 app.include_router(offline_pacote.router, dependencies=ESCRITA)
+app.include_router(deslocacoes.router, dependencies=ESCRITA)
 app.include_router(localizacao.router, dependencies=ESCRITA)
 app.include_router(inseminacoes.router, dependencies=ESCRITA)
 app.include_router(importar.router, dependencies=ESCRITA)

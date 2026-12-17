@@ -103,11 +103,14 @@ function useTextos() {
   return {
     dono: (l: { dono_nome: string | null }) => l.dono_nome ?? t("web.billing.no_owner"),
     tipo: (x: TipoFat) => t(`web.billing.type.${x}`),
-    dias: (l: Linha) => t("web.billing.days", { count: nDias(l) }),
+    // Deslocações: a quantidade são km (uma volta num dia).
+    dias: (l: Linha) => (l.tipo === "deslocacao" ? `${l.quantidade} km` : t("web.billing.days", { count: nDias(l) })),
     palhetas: (l: Linha) => (l.tipo === "armazenamento" && l.palhetas != null ? t("web.billing.straws", { count: l.palhetas }) : ""),
     /** "4 dias" na estadia; "10 palhetas · 4 dias" no sémen. */
     qtd: (l: Linha) =>
-      l.tipo === "armazenamento" && l.palhetas == null
+      l.tipo === "deslocacao"
+        ? `${l.quantidade} km`
+        : l.tipo === "armazenamento" && l.palhetas == null
         ? t("web.billing.straw_days", { count: l.quantidade })
         : [l.tipo === "armazenamento" && t("web.billing.straws", { count: l.palhetas! }), t("web.billing.days", { count: nDias(l) })]
             .filter(Boolean)
@@ -124,11 +127,11 @@ type Linha = { tipo: TipoFat; inicio: string; fim: string; quantidade: number; p
 const nDias = (l: { inicio: string; fim: string }) => dayjs(l.fim).diff(dayjs(l.inicio), "day") + 1;
 
 /** Dias das linhas (cada área só tem um tipo). */
-const totalDias = (linhas: Linha[]) => linhas.reduce((s, l) => s + nDias(l), 0);
+const totalDias = (linhas: Linha[]) => linhas.reduce((s, l) => s + (l.tipo === "deslocacao" ? Number(l.quantidade) : nDias(l)), 0);
 
 // Estadias e Sémen são áreas separadas da Faturação (cada uma com as suas
 // faturas): o endereço é /faturacao/<area>/<separador>.
-const AREAS = { estadias: "estadia", semen: "armazenamento", embrioes: "embriao" } as const;
+const AREAS = { estadias: "estadia", semen: "armazenamento", embrioes: "embriao", deslocacoes: "deslocacao" } as const;
 type Area = keyof typeof AREAS;
 const AreaCtx = createContext<{ area: Area; tipo: TipoFat }>({ area: "estadias", tipo: "estadia" });
 const useArea = () => {
@@ -151,6 +154,7 @@ export function FaturacaoPage() {
     { value: "estadias", label: t("web.billing.type.estadia") },
     { value: "semen", label: t("web.billing.type.armazenamento") },
     { value: "embrioes", label: t("web.billing.type.embriao") },
+    { value: "deslocacoes", label: t("web.billing.type.deslocacao") },
   ];
 
   if (isMobile)
@@ -158,7 +162,7 @@ export function FaturacaoPage() {
       <AreaCtx.Provider value={{ area: a, tipo: AREAS[a] }}>
         <div style={{ padding: "8px 8px 0", background: "#fff" }}>
           <Selector
-            columns={3}
+            columns={4}
             showCheckMark={false}
             value={[a]}
             onChange={(v) => v[0] && navigate(`/faturacao/${v[0]}/${tab}`)}
@@ -185,7 +189,15 @@ export function FaturacaoPage() {
           }
         />
         <Typography.Paragraph type="secondary">
-          {t(a === "estadias" ? "web.billing.help_stays" : a === "embrioes" ? "web.billing.help_embryos" : "web.billing.help_semen")}
+          {t(
+            a === "estadias"
+              ? "web.billing.help_stays"
+              : a === "embrioes"
+                ? "web.billing.help_embryos"
+                : a === "deslocacoes"
+                  ? "web.billing.help_trips"
+                  : "web.billing.help_semen",
+          )}
         </Typography.Paragraph>
         <Tabs
           activeKey={tab}
@@ -868,7 +880,8 @@ function AnosTab() {
   };
   const falta = (c: CelulaAno) =>
     [
-      c.dias > 0 && t(tipo === "embriao" ? "web.billing.embryo_days" : "web.billing.stay_days", { count: c.dias }),
+      c.dias > 0 &&
+        (tipo === "deslocacao" ? `${Math.round(c.dias * 10) / 10} km` : t(tipo === "embriao" ? "web.billing.embryo_days" : "web.billing.stay_days", { count: c.dias })),
       c.dias_semen > 0 && `${t("web.billing.semen_days", { count: c.dias_semen })} (${t("web.stock.n_lots", { count: c.lotes })})`,
     ]
       .filter(Boolean)
@@ -1017,7 +1030,7 @@ function AtrasoTab() {
   const rotuloEscalao = (m: number) => t(m === 12 ? "web.billing.over_12" : m === 6 ? "web.billing.over_6" : "web.billing.over_3");
   const meses = (desde: string) => dayjs().diff(dayjs(desde), "month");
   const detalhe = (c: AtrasoTipo) =>
-    `${t(tipo === "embriao" ? "web.billing.embryo_days" : "web.billing.days", { count: c.dias })} · ${
+    `${tipo === "deslocacao" ? `${Math.round(c.dias * 10) / 10} km` : t(tipo === "embriao" ? "web.billing.embryo_days" : "web.billing.days", { count: c.dias })} · ${
       tipo === "estadia"
         ? t("web.billing.stays_n", { count: c.itens })
         : tipo === "embriao"

@@ -32,6 +32,11 @@ export interface Offline {
 export const ficouOffline = (r: unknown): r is Offline => !!r && typeof r === "object" && (r as Offline).offline === true;
 
 let onUnauthorized: (() => void) | null = null;
+// Depois de cada gravação (feita ou na fila): ex. a paragem da volta (km).
+let aposGravar: ((metodo: string, caminho: string, corpo: unknown) => void) | null = null;
+export const definirAposGravar = (fn: typeof aposGravar) => {
+  aposGravar = fn;
+};
 
 /** Chamado quando a API responde 401 (sessão expirada ou terminada). */
 export function setUnauthorizedHandler(fn: () => void) {
@@ -115,10 +120,15 @@ async function gravar<T>(path: string, method: Exclude<Method, "GET">, body?: un
     if (!aceitaOffline(path)) throw new ApiError(0, "web.offline.needs_network");
     await porNaFila({ id, metodo: method, caminho: path, corpo: body, feitoEm });
     void e;
+    aposGravar?.(method, path, body);
     return { offline: true, id } as T;
   }
   comRede();
-  if (res.ok) return (await res.json()) as T;
+  if (res.ok) {
+    const dados = (await res.json()) as T;
+    aposGravar?.(method, path, body);
+    return dados;
+  }
   throw await erroDaResposta(res);
 }
 

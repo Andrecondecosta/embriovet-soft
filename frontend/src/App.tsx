@@ -14,6 +14,7 @@ import deDE from "antd/locale/de_DE";
 
 import { api, setUnauthorizedHandler } from "./api/client";
 import { definirUtilizador, iniciarOffline } from "./offline/fila";
+import { ligarParagens } from "./pages/deslocacoes/paragem";
 import { criarTema } from "./theme";
 import { veFaturacao, type PublicSettings, type User } from "./api/types";
 import { I18nProvider } from "./i18n/I18n";
@@ -37,6 +38,7 @@ const EstadiasPage = lazy(() => import("./pages/estadias/EstadiasPage").then((m)
 const EguasPage = lazy(() => import("./pages/EguasPage").then((m) => ({ default: m.EguasPage })));
 const TrabalhoPage = lazy(() => import("./pages/TrabalhoPage").then((m) => ({ default: m.TrabalhoPage })));
 const AnimalPage = lazy(() => import("./pages/animal/AnimalPage").then((m) => ({ default: m.AnimalPage })));
+const DeslocacoesPage = lazy(() => import("./pages/deslocacoes/DeslocacoesPage").then((m) => ({ default: m.DeslocacoesPage })));
 const EmbrioesPage = lazy(() => import("./pages/embrioes/EmbrioesPage").then((m) => ({ default: m.EmbrioesPage })));
 const TransferenciaEmbriao = lazy(() => import("./pages/animal/TransferenciaEmbriao").then((m) => ({ default: m.TransferenciaEmbriao })));
 const InseminacaoPage = lazy(() => import("./pages/InseminacaoPage").then((m) => ({ default: m.InseminacaoPage })));
@@ -99,6 +101,8 @@ export function App() {
     setUnauthorizedHandler(() => queryClient.setQueryData(["me"], null));
     // Trabalho offline: fila por enviar, envio automático e pacote do campo.
     void iniciarOffline(queryClient);
+    // Km: paragens das voltas ao gravar em éguas externas.
+    ligarParagens();
   }, [queryClient]);
   // Cada pessoa só envia o que ela própria fez sem rede.
   useEffect(() => definirUtilizador(me.data?.username ?? null), [me.data?.username]);
@@ -178,6 +182,7 @@ export function App() {
                         <Route path="/stock-semen/importar" element={pagina(<ImportarPage />)} />
                         <Route path="/stock-semen/:tab?" element={pagina(<StockPage />)} />
                         <Route path="/embrioes/:tab?" element={pagina(<EmbrioesPage />)} />
+                        <Route path="/deslocacoes" element={pagina(<DeslocacoesPage />)} />
                         <Route path="*" element={<Navigate to="/dashboard" replace />} />
                       </Route>
                     </>

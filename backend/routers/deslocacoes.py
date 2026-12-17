@@ -1,0 +1,366 @@
+"""Deslocações (km): as voltas de cada veterinário, da clínica aos clientes e
+de volta à clínica.
+
+- A volta do dia começa com "Iniciar volta" ou sozinha na primeira paragem.
+- Paragem: ao gravar algo numa égua externa (a app manda o ponto GPS e a
+  égua; o cliente é o dono), ou "Cheguei a…" (escolhe-se o cliente). Sem GPS
+  usa-se o ponto guardado da égua externa. O mesmo cliente seguido conta uma vez.
+- "Terminar volta" (ou o dia seguinte) fecha-a: km pela estrada e a parte de
+  cada cliente (backend/km.py) — é o que se fatura (Faturação › Deslocações).
+"""
+
+from __future__ import annotations
+
+import re
+from datetime import date, datetime
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+
+from backend import km as calculo
+from backend.deps import get_current_user, require_nivel
+from modules.db import dia_de_hoje, get_connection
+
+router = APIRouter(prefix="/api/voltas", tags=["deslocacoes"])
+
+GESTORES = ("Gestor", "Administrador")
+
+
+def _erro(http_status: int, chave: str, **params):
+    return HTTPException(http_status, {"code": chave, "params": params})
+
+
+def _clinica(cur) -> tuple[float, float] | None:
+    cur.execute("SELECT clinica_lat, clinica_lng FROM app_settings ORDER BY id LIMIT 1")
+    r = cur.fetchone()
+    return (float(r[0]), float(r[1])) if r and r[0] is not None and r[1] is not None else None
+
+
+def _ponto_texto(v: str | None) -> tuple[float, float] | None:
+    """"41.15, -8.61" → (41.15, -8.61)."""
+    m = re.match(r"^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$", v or "")
+    return (float(m[1]), float(m[2])) if m else None
+
+
+# ── Localização da clínica (de onde saem e para onde voltam as voltas) ─────
+
+class Ponto(BaseModel):
+    lat: float = Field(ge=-90, le=90)
+    lng: float = Field(ge=-180, le=180)
+
+
+@router.get("/clinica")
+def clinica(_user: dict = Depends(get_current_user)):
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            c = _clinica(cur)
+    return {"lat": c[0], "lng": c[1]} if c else None
+
+
+@router.put("/clinica")
+def definir_clinica(d: Ponto, _user: dict = Depends(require_nivel("Gestor"))):
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("UPDATE app_settings SET clinica_lat = %s, clinica_lng = %s", (d.lat, d.lng))
+        conn.commit()
+    return {"ok": True}
+
+
+# ── Voltas ────────────────────────────────────────────────────────────────
+
+def _volta_do_dia(cur, utilizador: str, dia: date, em: datetime, iniciar: bool = False) -> int:
+    """A volta a que pertence algo feito em `em`: a do dia que estava a correr
+    nessa altura (aberta, ou que terminou depois — ex.: paragem feita sem rede
+    e enviada mais tarde); senão uma volta nova (voltou à clínica e saiu de novo)."""
+    cur.execute(
+        """SELECT v.id, v.terminada_em,
+                  COALESCE(v.iniciada_em, (SELECT MIN(p.em) FROM volta_paragens p WHERE p.volta_id = v.id))
+           FROM voltas v WHERE v.utilizador = %s AND v.data = %s ORDER BY v.id DESC""",
+        (utilizador, dia),
+    )
+    for vid, terminada, inicio in cur.fetchall():
+        if iniciar:
+            # Iniciar: continua a última se ainda está aberta.
+            if terminada is None:
+                cur.execute("UPDATE voltas SET iniciada_em = COALESCE(iniciada_em, %s) WHERE id = %s", (em, vid))
+                return vid
+            break
+        if inicio is not None and em < inicio:
+            continue
+        if terminada is None or em <= terminada:
+            return vid
+        break
+    cur.execute(
+        "INSERT INTO voltas (utilizador, data, iniciada_em) VALUES (%s, %s, %s) RETURNING id",
+        (utilizador, dia, em if iniciar else None),
+    )
+    return cur.fetchone()[0]
+
+
+class IniciarIn(BaseModel):
+    em: datetime | None = None
+
+
+@router.post("/iniciar")
+def iniciar(d: IniciarIn, user: dict = Depends(get_current_user)):
+    em = (d.em or datetime.now()).astimezone()
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            vid = _volta_do_dia(cur, user["username"][:50], dia_de_hoje(), em, iniciar=True)
+        conn.commit()
+    return {"id": vid}
+
+
+class ParagemIn(BaseModel):
+    """Uma de: animal_id (gravou-se algo nesta égua), tarefa_id (concluiu-se
+    uma tarefa dela) ou dono_id ("Cheguei a…")."""
+    animal_id: int | None = None
+    tarefa_id: int | None = None
+    dono_id: int | None = None
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lng: float | None = Field(default=None, ge=-180, le=180)
+    em: datetime | None = None
+
+
+@router.post("/paragem")
+def paragem(d: ParagemIn, user: dict = Depends(get_current_user)):
+    em = (d.em or datetime.now()).astimezone()
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            animal_id, dono, ponto_cliente = d.animal_id, d.dono_id, None
+            if d.tarefa_id and not animal_id:
+                cur.execute("SELECT animal_id FROM trabalho_diario WHERE id = %s", (d.tarefa_id,))
+                r = cur.fetchone()
+                animal_id = r and r[0]
+            if animal_id and not dono:
+                # Só conta uma égua que está fora (externa): na clínica não há deslocação.
+                cur.execute(
+                    """SELECT e.dono_id, e.localizacao_mapa FROM estadias e
+                       WHERE e.animal_id = %s AND e.data_saida IS NULL AND e.tipo_registo = 'externo'
+                       ORDER BY e.id DESC LIMIT 1""",
+                    (animal_id,),
+                )
+                r = cur.fetchone()
+                if not r:
+                    return {"ignorada": True}
+                dono, ponto_cliente = r[0], _ponto_texto(r[1])
+            if not dono:
+                raise _erro(422, "web.trips.error.client")
+            vid = _volta_do_dia(cur, user["username"][:50], dia_de_hoje(), em)
+            # O mesmo cliente seguido (várias éguas) conta uma paragem.
+            cur.execute("SELECT dono_id FROM volta_paragens WHERE volta_id = %s ORDER BY em DESC, id DESC LIMIT 1", (vid,))
+            ultima = cur.fetchone()
+            if ultima and ultima[0] == dono:
+                conn.commit()
+                return {"volta_id": vid, "repetida": True}
+            lat, lng, origem = d.lat, d.lng, "gps"
+            if lat is None or lng is None:
+                lat, lng, origem = (*ponto_cliente, "cliente") if ponto_cliente else (None, None, None)
+            cur.execute(
+                """INSERT INTO volta_paragens (volta_id, dono_id, animal_id, em, lat, lng, origem_ponto, manual)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+                (vid, dono, animal_id, em, lat, lng, origem, bool(d.dono_id)),
+            )
+            pid = cur.fetchone()[0]
+            cur.execute("SELECT terminada_em IS NOT NULL FROM voltas WHERE id = %s", (vid,))
+            fechada = cur.fetchone()[0]
+        conn.commit()
+    # Paragem que chegou depois de a volta fechar (feita antes, sem rede): recalcula.
+    if fechada:
+        recalcular(vid)
+    return {"volta_id": vid, "paragem_id": pid}
+
+
+def _faturada(cur, vid: int) -> bool:
+    cur.execute(
+        """SELECT 1 FROM faturacao_linhas f JOIN volta_km k ON k.id = f.ref_id
+           WHERE f.tipo = 'deslocacao' AND NOT f.anulada AND k.volta_id = %s LIMIT 1""",
+        (vid,),
+    )
+    return cur.fetchone() is not None
+
+
+def _sua(cur, vid: int, user: dict, editar: bool = False) -> tuple:
+    cur.execute("SELECT id, utilizador FROM voltas WHERE id = %s", (vid,))
+    v = cur.fetchone()
+    if not v or (v[1] != user["username"] and user["nivel"] not in GESTORES):
+        raise _erro(404, "web.trips.error.not_found")
+    if editar and _faturada(cur, vid):
+        raise _erro(409, "web.trips.error.invoiced")
+    return v
+
+
+def recalcular(vid: int) -> None:
+    """Km da volta e a parte de cada cliente (a partir das paragens)."""
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            base = _clinica(cur)
+            cur.execute(
+                "SELECT dono_id, lat, lng FROM volta_paragens WHERE volta_id = %s AND lat IS NOT NULL ORDER BY em, id",
+                (vid,),
+            )
+            paragens = [(dono, (float(lat), float(lng))) for dono, lat, lng in cur.fetchall()]
+            cur.execute("SELECT km_ajustado FROM voltas WHERE id = %s", (vid,))
+            ajustado = cur.fetchone()[0]
+    if not base:
+        return
+    r = calculo.calcular(base, paragens)
+    total = float(ajustado) if ajustado is not None else r["km"]
+    soma = sum(r["partes"].values()) or 1
+    partes = {c: round(total * k / soma, 1) for c, k in r["partes"].items()}
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE voltas SET km = %s, km_estimado = %s, calculada_em = NOW() WHERE id = %s",
+                (r["km"], r["estimado"], vid),
+            )
+            # A mesma linha por cliente (o id é o que fica na faturação).
+            cur.execute("DELETE FROM volta_km WHERE volta_id = %s AND NOT (dono_id = ANY(%s))", (vid, list(partes) or [0]))
+            for dono, k in partes.items():
+                cur.execute(
+                    """INSERT INTO volta_km (volta_id, dono_id, km) VALUES (%s, %s, %s)
+                       ON CONFLICT (volta_id, dono_id) DO UPDATE SET km = EXCLUDED.km""",
+                    (vid, dono, k),
+                )
+        conn.commit()
+
+
+class TerminarIn(BaseModel):
+    em: datetime | None = None
+
+
+@router.post("/{vid:int}/terminar")
+def terminar(vid: int, d: TerminarIn, user: dict = Depends(get_current_user)):
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            _sua(cur, vid, user, editar=True)
+            cur.execute("UPDATE voltas SET terminada_em = %s WHERE id = %s", (d.em or datetime.now(), vid))
+        conn.commit()
+    recalcular(vid)
+    return {"ok": True}
+
+
+@router.post("/{vid:int}/calcular")
+def calcular(vid: int, user: dict = Depends(get_current_user)):
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            _sua(cur, vid, user, editar=True)
+    recalcular(vid)
+    return {"ok": True}
+
+
+@router.delete("/{vid:int}/paragens/{pid:int}")
+def tirar_paragem(vid: int, pid: int, user: dict = Depends(get_current_user)):
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            _sua(cur, vid, user, editar=True)
+            cur.execute("DELETE FROM volta_paragens WHERE id = %s AND volta_id = %s", (pid, vid))
+        conn.commit()
+    recalcular(vid)
+    return {"ok": True}
+
+
+class KmIn(BaseModel):
+    """Km reais do dia (acertados à mão); null volta ao calculado."""
+    km: float | None = Field(default=None, ge=0, le=2000)
+
+
+@router.put("/{vid:int}/km")
+def ajustar_km(vid: int, d: KmIn, user: dict = Depends(get_current_user)):
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            _sua(cur, vid, user, editar=True)
+            cur.execute("UPDATE voltas SET km_ajustado = %s WHERE id = %s", (d.km, vid))
+        conn.commit()
+    recalcular(vid)
+    return {"ok": True}
+
+
+def _fechar_dias_anteriores(utilizador: str | None) -> None:
+    """Voltas de dias anteriores que ficaram abertas: voltou à clínica nesse dia."""
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """UPDATE voltas SET terminada_em = (data + TIME '23:59')::timestamptz
+                   WHERE terminada_em IS NULL AND data < equicore_hoje() AND (%s::text IS NULL OR utilizador = %s)
+                   RETURNING id""",
+                (utilizador, utilizador),
+            )
+            fechadas = [r[0] for r in cur.fetchall()]
+            cur.execute(
+                "SELECT id FROM voltas WHERE terminada_em IS NOT NULL AND calculada_em IS NULL AND (%s::text IS NULL OR utilizador = %s)",
+                (utilizador, utilizador),
+            )
+            por_calcular = [r[0] for r in cur.fetchall()]
+        conn.commit()
+    for vid in {*fechadas, *por_calcular}:
+        recalcular(vid)
+
+
+def _listar(where: str, params: tuple) -> list[dict]:
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                f"""SELECT v.id, v.utilizador, v.data, v.iniciada_em, v.terminada_em, v.km, v.km_estimado, v.km_ajustado,
+                           (SELECT nome_completo FROM usuarios u WHERE u.username = v.utilizador)
+                    FROM voltas v WHERE {where} ORDER BY v.data DESC, v.id DESC""",
+                params,
+            )
+            voltas = cur.fetchall()
+            ids = [v[0] for v in voltas] or [0]
+            cur.execute(
+                """SELECT p.volta_id, p.id, p.dono_id, d.nome, p.em, p.lat, p.lng, p.origem_ponto, p.manual, a.nome
+                   FROM volta_paragens p JOIN dono d ON d.id = p.dono_id LEFT JOIN animais a ON a.id = p.animal_id
+                   WHERE p.volta_id = ANY(%s) ORDER BY p.em, p.id""",
+                (ids,),
+            )
+            paragens: dict[int, list] = {}
+            for vid, pid, dono, nome, em, lat, lng, origem, manual, animal in cur.fetchall():
+                paragens.setdefault(vid, []).append({
+                    "id": pid, "dono_id": dono, "cliente": nome, "em": em.isoformat(), "animal": animal,
+                    "lat": float(lat) if lat is not None else None, "lng": float(lng) if lng is not None else None,
+                    "origem_ponto": origem, "manual": manual,
+                })
+            cur.execute(
+                """SELECT k.volta_id, k.dono_id, d.nome, k.km,
+                          EXISTS (SELECT 1 FROM faturacao_linhas f WHERE f.tipo = 'deslocacao' AND f.ref_id = k.id AND NOT f.anulada)
+                   FROM volta_km k JOIN dono d ON d.id = k.dono_id WHERE k.volta_id = ANY(%s) ORDER BY k.km DESC""",
+                (ids,),
+            )
+            partes: dict[int, list] = {}
+            for vid, dono, nome, k, faturado in cur.fetchall():
+                partes.setdefault(vid, []).append({"dono_id": dono, "cliente": nome, "km": float(k), "faturado": faturado})
+            clinica = _clinica(cur)
+    return [
+        {
+            "id": vid, "utilizador": u, "nome": nome or u, "data": dia.isoformat(),
+            "iniciada_em": ini.isoformat() if ini else None, "terminada_em": fim.isoformat() if fim else None,
+            "km": float(k) if k is not None else None, "estimado": est,
+            "km_ajustado": float(aj) if aj is not None else None,
+            "paragens": paragens.get(vid, []), "partes": partes.get(vid, []),
+            "clinica": {"lat": clinica[0], "lng": clinica[1]} if clinica else None,
+        }
+        for vid, u, dia, ini, fim, k, est, aj, nome in voltas
+    ]
+
+
+@router.get("/hoje")
+def hoje(user: dict = Depends(get_current_user)):
+    """A volta de hoje de quem está a usar a app (ou nada)."""
+    _fechar_dias_anteriores(user["username"])
+    v = _listar("v.utilizador = %s AND v.data = %s", (user["username"], dia_de_hoje()))
+    return v[0] if v else None
+
+
+@router.get("")
+def listar(inicio: date, fim: date, utilizador: str | None = None, user: dict = Depends(get_current_user)):
+    """Voltas de um período: as próprias; Gestor e Administrador veem as de todos."""
+    if fim < inicio:
+        raise _erro(422, "web.billing.error.bad_period")
+    if user["nivel"] not in GESTORES:
+        utilizador = user["username"]
+    _fechar_dias_anteriores(utilizador)
+    return _listar(
+        "v.data BETWEEN %s AND %s AND (%s::text IS NULL OR v.utilizador = %s)",
+        (inicio, fim, utilizador, utilizador),
+    )

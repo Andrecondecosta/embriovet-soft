@@ -92,6 +92,7 @@ const ROTULOS: [RegExp, string, string?][] = [
   [/^\/estadias$/, "web.offline.what.entrada"],
   [/^\/estadias\/\d+\/saida$/, "web.offline.what.saida"],
   [/^\/estadias\/\d+\/localizacao$/, "web.offline.what.localizacao"],
+  [/^\/voltas\//, "web.offline.what.volta"],
   [/^\/animais\/(\d+)/, "web.offline.what.ficha"],
 ];
 

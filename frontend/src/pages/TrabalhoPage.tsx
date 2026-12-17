@@ -34,6 +34,7 @@ import { ExportarTrabalho, TIPOS_TRABALHO, type TipoTrabalho } from "./ExportarT
 import { abrirMapa } from "./animal/Localizacao";
 import { EscolherSemen } from "./animal/InseminacaoFresca";
 import { FORMATO_DATA } from "../components/datas";
+import { VoltaHojeBarra } from "./deslocacoes/DeslocacoesPage";
 
 interface Tarefa {
   tarefa_id: number;
@@ -331,6 +332,12 @@ export function TrabalhoPage() {
   return (
     <>
       {x.semen && <EscolherSemen eguaId={x.semen.id} aberto={x.semen.aberto} onClose={x.fecharSemen} />}
+      {/* A volta de hoje (km): iniciar / terminar à mão de semear. */}
+      {x.ehHoje && (
+        <div style={{ marginBottom: useIsMobile() ? 0 : 12 }}>
+          <VoltaHojeBarra />
+        </div>
+      )}
       {useIsMobile() ? <TrabalhoMobile x={x} /> : <TrabalhoDesktop x={x} />}
     </>
   );

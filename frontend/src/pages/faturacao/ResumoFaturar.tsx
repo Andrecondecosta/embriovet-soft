@@ -98,7 +98,8 @@ function useTextosResumo() {
   return {
     mov: (m: Movimento) =>
       `${dataCurta(m.data)}: ${t("web.billing.mov.out", { count: m.quantidade })} — ${t(`web.billing.mov.${m.tipo}`, { detalhe: m.detalhe ?? "—" })}`,
-    dias: (l: { inicio: string; fim: string }) => t("web.billing.days", { count: nDias(l) }),
+    dias: (l: { inicio: string; fim: string; tipo?: string; quantidade?: number }) =>
+      l.tipo === "deslocacao" ? `${l.quantidade} km` : t("web.billing.days", { count: nDias(l) }),
     palhetas: (l: PorFaturar) =>
       l.tipo === "armazenamento" && l.palhetas != null
         ? t("web.billing.straws", { count: l.palhetas })
@@ -224,7 +225,7 @@ export function ResumoFaturar({
           inicio,
           fim,
           dias,
-          quantidade: l.tipo === "armazenamento" ? dias * (l.palhetas ?? 0) : dias,
+          quantidade: l.tipo === "armazenamento" ? dias * (l.palhetas ?? 0) : l.tipo === "deslocacao" ? l.quantidade : dias,
         },
       ];
     });
@@ -318,7 +319,8 @@ export function ResumoFaturar({
           })
           .get(chave)!;
       g.linhas.push(l);
-      if (l.tipo !== "armazenamento") g.dias += nDias(l);
+      if (l.tipo === "deslocacao") g.dias += Number(l.quantidade);
+      else if (l.tipo !== "armazenamento") g.dias += nDias(l);
       else g.ds += nDias(l);
     }
     // Cada saída uma vez (o mesmo lote pode ter vários troços pedidos).
@@ -457,7 +459,7 @@ export function ResumoFaturar({
   const totalTexto = (g: Grupo) =>
     soSemen(g.linhas)
       ? t("web.billing.total_straw_days", { q: quantidade(g.linhas) })
-      : t("web.billing.total_owner", { dias: g.dias + g.ds });
+      : (g.linhas.every((l) => l.tipo === "deslocacao") ? t("web.billing.total_km", { km: Math.round(g.dias * 10) / 10 }) : t("web.billing.total_owner", { dias: g.dias + g.ds }));
   const numero = (g: Grupo) => numeros[g.chave] ?? "";
   const mudarNumero = (g: Grupo, v: string) =>
     setNumeros((n) => ({ ...n, [g.chave]: v }));
@@ -1073,7 +1075,7 @@ function FolhaImpressao({
             >
               {soSemen(g.linhas)
                 ? t("web.billing.total_straw_days", { q: quantidade(g.linhas) })
-                : t("web.billing.total_owner", { dias: g.dias + g.ds })}
+                : (g.linhas.every((l) => l.tipo === "deslocacao") ? t("web.billing.total_km", { km: Math.round(g.dias * 10) / 10 }) : t("web.billing.total_owner", { dias: g.dias + g.ds }))}
             </div>
           </section>
         );

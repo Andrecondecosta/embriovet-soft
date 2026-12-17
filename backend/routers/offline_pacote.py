@@ -16,7 +16,7 @@ from fastapi import APIRouter, Depends
 from fastapi.encoders import jsonable_encoder
 
 from backend.deps import get_current_user
-from backend.routers import animais, consultas, dashboard, embrioes, estadias, inseminacoes, opcoes, registo_clinico, trabalho
+from backend.routers import animais, consultas, dashboard, deslocacoes, embrioes, estadias, inseminacoes, opcoes, registo_clinico, trabalho
 
 router = APIRouter(prefix="/api/offline", tags=["offline"])
 
@@ -52,6 +52,9 @@ def pacote(user: dict = Depends(get_current_user)):
     _tentar(r, "/inseminacoes/eguas", lambda: inseminacoes.eguas(user))
     _tentar(r, "/embrioes", lambda: embrioes.embrioes(False, user))
     _tentar(r, "/embrioes/movimentos", lambda: embrioes.movimentos(user))
+    # A volta de hoje (km) e a localização da clínica.
+    _tentar(r, "/voltas/hoje", lambda: deslocacoes.hoje(user))
+    _tentar(r, "/voltas/clinica", lambda: deslocacoes.clinica(user))
 
     # Cada égua e receptora ativa: a ficha toda.
     eguas = r.get("/animais/eguas") or []
