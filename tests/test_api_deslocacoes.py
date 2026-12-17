@@ -177,10 +177,10 @@ def test_o_que_foi_feito_no_cliente_e_notas(volta):
     c.post(f"/api/voltas/{v['id']}/terminar", json={})
     nome = _todas("SELECT nome FROM animais WHERE id = %s", (aid,))[0][0]
     parte = next(p for p in c.get("/api/voltas/hoje").json()["partes"] if p["dono_id"] == dono)
-    assert parte["feito"] == [f"{nome} — Consulta"]
+    assert parte["feito"] == [nome]
     assert c.put(f"/api/voltas/{v['id']}/notas", json={"dono_id": dono, "notas": " Ecografia à poldra "}).status_code == 200
     # Vai na linha da faturação (detalhe), para pôr ou não na folha.
     hoje = date.today().isoformat()
     _exec("UPDATE usuarios SET acesso_faturacao = 'editar' WHERE username LIKE '__api_test__%%'")
     linha = c.get("/api/faturacao/por-faturar", params={"inicio": hoje, "fim": hoje, "tipo": "deslocacao", "dono_id": dono}).json()[0]
-    assert linha["detalhe"] == [f"{nome} — Consulta", "Ecografia à poldra"]
+    assert linha["detalhe"] == [nome, "Ecografia à poldra"]

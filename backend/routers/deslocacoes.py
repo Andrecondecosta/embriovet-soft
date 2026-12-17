@@ -69,18 +69,20 @@ def definir_clinica(d: Ponto, _user: dict = Depends(require_nivel("Gestor"))):
 # ── O que se fez em cada cliente (junta-se sozinho) ───────────────────────
 
 def feito_nos_clientes(cur, utilizador: str, dia: date, donos: list[int]) -> dict[int, list[str]]:
-    """O que esta pessoa fez neste dia nos cavalos de cada cliente: consultas,
-    inseminações, transferências de embrião e tarefas concluídas."""
+    """Os cavalos de cada cliente em que esta pessoa fez algo neste dia
+    (consultas, inseminações, transferências de embrião, tarefas concluídas)."""
     from backend.routers.relatorios import _t
 
     if not donos:
         return {}
     feito: dict[int, list[str]] = {}
 
+    # Basta o nome do animal (cada um uma vez), não o que se lhe fez.
     def juntar(dono, texto):
+        nome = texto.split(" — ")[0]
         lista = feito.setdefault(dono, [])
-        if texto not in lista:
-            lista.append(texto)
+        if nome not in lista:
+            lista.append(nome)
 
     cur.execute(
         """SELECT a.dono_id, a.nome FROM registo_clinico r JOIN animais a ON a.id = r.animal_id
