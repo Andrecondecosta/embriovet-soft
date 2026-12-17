@@ -116,3 +116,16 @@ def test_voltou_a_clinica_e_saiu_de_novo_sao_duas_voltas(volta):
     assert r.json()["volta_id"] == v1
     hoje = date.today().isoformat()
     assert len(c.get("/api/voltas", params={"inicio": hoje, "fim": hoje}).json()) == 2
+
+
+def test_cheguei_no_computador_usa_o_ponto_do_cliente_e_o_dia_escolhido(volta):
+    from datetime import datetime, timedelta as td
+
+    c = volta["c"]
+    _, dono = _externa(volta, "Escritorio")
+    _exec("UPDATE estadias SET localizacao_mapa = '41.2, -8.1' WHERE dono_id = %s", (dono,))
+    ontem = (datetime.now().astimezone() - td(days=1)).replace(hour=15, minute=0)
+    r = c.post("/api/voltas/paragem", json={"dono_id": dono, "em": ontem.isoformat()}).json()
+    p = _todas("SELECT lat, lng, origem_ponto FROM volta_paragens WHERE id = %s", (r["paragem_id"],))[0]
+    assert (float(p[0]), float(p[1]), p[2]) == (41.2, -8.1, "cliente")
+    assert _todas("SELECT data FROM voltas WHERE id = %s", (r["volta_id"],))[0][0] == ontem.date()

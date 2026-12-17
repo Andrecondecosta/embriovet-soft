@@ -21,6 +21,7 @@ from collections import defaultdict
 import httpx
 
 ORS_URL = "https://api.heigit.org/openrouteservice/v2/directions/driving-car/geojson"
+MORADAS_URL = "https://api.heigit.org/pelias/v1/search"
 FATOR_ESTIMATIVA = 1.3
 # Clientes nesta abertura de direção (graus) contam como "o mesmo caminho" na estimativa.
 MESMA_DIRECAO_GRAUS = 25
@@ -63,6 +64,25 @@ def rota(pontos: list[Ponto]) -> tuple[float, list[Ponto]] | None:
         f = r.json()["features"][0]
         return f["properties"]["summary"]["distance"] / 1000, [(lat, lng) for lng, lat in f["geometry"]["coordinates"]]
     except Exception:  # noqa: BLE001 — sem mapa fica a estimativa
+        return None
+
+
+def procurar_morada(texto: str | None) -> Ponto | None:
+    """Ponto de uma morada (para clientes sem ponto guardado); None se não se encontrar."""
+    chave = (os.getenv("ORS_API_KEY") or "").strip()
+    if not chave or not (texto or "").strip():
+        return None
+    try:
+        r = httpx.get(
+            MORADAS_URL,
+            params={"text": texto, "boundary.country": "PT", "size": 1},
+            headers={"Authorization": chave},
+            timeout=15,
+        )
+        r.raise_for_status()
+        lng, lat = r.json()["features"][0]["geometry"]["coordinates"]
+        return lat, lng
+    except Exception:  # noqa: BLE001 — fica sem ponto
         return None
 
 

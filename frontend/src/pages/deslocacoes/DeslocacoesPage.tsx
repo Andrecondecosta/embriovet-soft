@@ -87,10 +87,13 @@ const kmFinal = (v: Volta) => v.km_ajustado ?? v.km;
 function useAcoesHoje() {
   const t = useT();
   const iniciar = useVoltasMutation(() => api("/voltas/iniciar", "POST", { em: new Date().toISOString() }));
-  const chegar = useVoltasMutation(async (dono_id: number) => {
-    const gps = await pontoGps();
-    const r = await api("/voltas/paragem", "POST", { dono_id, ...(gps ?? {}), em: new Date().toISOString() });
-    if (!ficouOffline(r)) notifySuccess(gps ? t("web.trips.stop_saved") : t("web.trips.stop_saved_no_gps"));
+  // No telemóvel, à porta do cliente: o GPS do aparelho. No computador o GPS
+  // é o do escritório: usa o ponto do cliente (ou o indicado) e a hora escolhida.
+  const isMobile = useIsMobile();
+  const chegar = useVoltasMutation(async (x: { dono_id: number; em?: string; ponto?: { lat: number; lng: number } | null }) => {
+    const gps = isMobile ? await pontoGps() : (x.ponto ?? null);
+    const r = await api("/voltas/paragem", "POST", { dono_id: x.dono_id, ...(gps ?? {}), em: x.em ?? new Date().toISOString() });
+    if (!ficouOffline(r)) notifySuccess(gps || !isMobile ? t("web.trips.stop_saved") : t("web.trips.stop_saved_no_gps"));
   });
   const terminar = useVoltasMutation((id: number) => api(`/voltas/${id}/terminar`, "POST", { em: new Date().toISOString() }));
   return { iniciar, chegar, terminar };
@@ -294,6 +297,8 @@ function VoltaDetalhe({ v, hoje = false, embutida = false, carregando = false }:
   const donos = useOpcoes("proprietarios", true);
   const [cheguei, setCheguei] = useState(false);
   const [dono, setDono] = useState<number | null>(null);
+  const [quando, setQuando] = useState<Dayjs>(dayjs());
+  const [pontoTexto, setPontoTexto] = useState("");
   const [km, setKm] = useState<number | null>(null);
   const [acertar, setAcertar] = useState(false);
   const aberta = !!v && !v.terminada_em;
@@ -308,7 +313,12 @@ function VoltaDetalhe({ v, hoje = false, embutida = false, carregando = false }:
       : `${kmFinal(v) ?? "—"} km${v.estimado && v.km_ajustado == null ? ` (${t("web.trips.estimate")})` : ""}`;
 
   const fazerChegar = () => {
-    if (dono) chegar.mutate(dono, { onSuccess: () => setCheguei(false) });
+    if (!dono) return;
+    const m = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/.exec(pontoTexto);
+    chegar.mutate(
+      { dono_id: dono, em: isMobile ? undefined : quando.toISOString(), ponto: m ? { lat: Number(m[1]), lng: Number(m[2]) } : null },
+      { onSuccess: () => setCheguei(false) },
+    );
   };
   const fazerAcertar = () => {
     if (v) ajustar.mutate({ vid: v.id, km }, { onSuccess: () => setAcertar(false) });
@@ -321,7 +331,14 @@ function VoltaDetalhe({ v, hoje = false, embutida = false, carregando = false }:
           {t("web.trips.start")}
         </Button>
       )}
-      <Button icon={<EnvironmentOutlined />} onClick={() => setCheguei(true)}>
+      <Button
+        icon={<EnvironmentOutlined />}
+        onClick={() => {
+          setQuando(dayjs());
+          setPontoTexto("");
+          setCheguei(true);
+        }}
+      >
         {t("web.trips.arrived")}
       </Button>
       {aberta && (
@@ -408,10 +425,26 @@ function VoltaDetalhe({ v, hoje = false, embutida = false, carregando = false }:
       confirmLoading={chegar.isPending}
       destroyOnHidden
     >
-      <Select showSearch optionFilterProp="label" style={{ width: "100%" }} placeholder={t("web.dashboard.owner")} value={dono} onChange={setDono} options={opcoesDonos} />
-      <Typography.Paragraph type="secondary" style={{ marginTop: 8, marginBottom: 0 }}>
-        {t("web.trips.arrived_help")}
-      </Typography.Paragraph>
+      <Flex vertical gap={10}>
+        <Select showSearch optionFilterProp="label" style={{ width: "100%" }} placeholder={t("web.dashboard.owner")} value={dono} onChange={setDono} options={opcoesDonos} />
+        <div>
+          <Typography.Text type="secondary">{t("web.trips.when")}</Typography.Text>
+          <DatePicker
+            showTime={{ format: "HH:mm" }}
+            format={`${FORMATO_DATA} HH:mm`}
+            allowClear={false}
+            style={{ width: "100%", marginTop: 4 }}
+            value={quando}
+            disabledDate={(d: Dayjs) => d.isAfter(dayjs(), "day")}
+            onChange={(d) => d && setQuando(d)}
+          />
+        </div>
+        <div>
+          <Typography.Text type="secondary">{t("web.trips.point_optional")}</Typography.Text>
+          <Input style={{ marginTop: 4 }} placeholder="41.1496, -8.6110" value={pontoTexto} onChange={(e) => setPontoTexto(e.target.value)} />
+        </div>
+        <Typography.Text type="secondary">{t("web.trips.arrived_help_desktop")}</Typography.Text>
+      </Flex>
     </Modal>
   );
 

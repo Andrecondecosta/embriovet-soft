@@ -125,6 +125,8 @@ class ParagemIn(BaseModel):
 @router.post("/paragem")
 def paragem(d: ParagemIn, user: dict = Depends(get_current_user)):
     em = (d.em or datetime.now()).astimezone()
+    # O dia da volta é o da paragem (acrescentada depois, no computador, pode ser de ontem).
+    dia = em.date() if d.em else dia_de_hoje()
     with get_connection() as conn:
         with conn.cursor() as cur:
             animal_id, dono, ponto_cliente = d.animal_id, d.dono_id, None
@@ -146,7 +148,20 @@ def paragem(d: ParagemIn, user: dict = Depends(get_current_user)):
                 dono, ponto_cliente = r[0], _ponto_texto(r[1])
             if not dono:
                 raise _erro(422, "web.trips.error.client")
-            vid = _volta_do_dia(cur, user["username"][:50], dia_de_hoje(), em)
+            if d.dono_id and (d.lat is None or d.lng is None):
+                # "Cheguei a…" sem GPS (no computador): o ponto guardado de uma
+                # égua externa do cliente; senão a morada dele no mapa.
+                cur.execute(
+                    """SELECT localizacao_mapa FROM estadias WHERE dono_id = %s AND tipo_registo = 'externo'
+                       AND localizacao_mapa IS NOT NULL ORDER BY data_saida IS NULL DESC, id DESC""",
+                    (dono,),
+                )
+                ponto_cliente = next((p for (v,) in cur.fetchall() if (p := _ponto_texto(v))), None)
+                if not ponto_cliente:
+                    from backend.routers.localizacao import morada_do_dono
+
+                    ponto_cliente = calculo.procurar_morada(morada_do_dono(cur, dono))
+            vid = _volta_do_dia(cur, user["username"][:50], dia, em)
             # O mesmo cliente seguido (várias éguas) conta uma paragem.
             cur.execute("SELECT dono_id FROM volta_paragens WHERE volta_id = %s ORDER BY em DESC, id DESC LIMIT 1", (vid,))
             ultima = cur.fetchone()

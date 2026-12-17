@@ -2603,3 +2603,14 @@ for _k, *_txt in [
 ]:
     for _lang, _v in zip(("pt-PT", "en", "fr", "de"), _txt):
         WEB_TRANSLATIONS[_lang].setdefault(_k, _v)
+for _k, *_txt in [
+    ("web.trips.when", "Dia e hora", "Date and time", "Date et heure", "Datum und Uhrzeit"),
+    ("web.trips.point_optional", "Ponto (opcional) — latitude, longitude", "Point (optional) — latitude, longitude",
+     "Point (facultatif) — latitude, longitude", "Punkt (optional) — Breite, Länge"),
+    ("web.trips.arrived_help_desktop", "No computador não se usa o GPS (seria o do escritório): conta o ponto guardado das éguas externas do cliente ou, sem ele, a morada do cliente no mapa.",
+     "On the computer GPS isn't used (it would be the office): the client's saved point is used or, without one, their address on the map.",
+     "Sur l’ordinateur, pas de GPS : le point enregistré du client ou, à défaut, son adresse.",
+     "Am Computer kein GPS: gespeicherter Kundenpunkt oder sonst seine Adresse."),
+]:
+    for _lang, _v in zip(("pt-PT", "en", "fr", "de"), _txt):
+        WEB_TRANSLATIONS[_lang].setdefault(_k, _v)
