@@ -66,6 +66,43 @@ def definir_clinica(d: Ponto, _user: dict = Depends(require_nivel("Gestor"))):
     return {"ok": True}
 
 
+# ── Locais (Definições › Deslocações) ─────────────────────────────────────
+
+@router.get("/locais")
+def locais(_user: dict = Depends(get_current_user)):
+    """Onde estão as éguas externas (o ponto das paragens no computador e
+    quando o GPS falha): cavalo, proprietário, texto e ponto no mapa."""
+    from backend.routers.localizacao import morada_do_dono
+
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """SELECT e.id, a.id, a.nome, e.dono_id, d.nome, e.localizacao, e.localizacao_mapa
+                   FROM estadias e JOIN animais a ON a.id = e.animal_id LEFT JOIN dono d ON d.id = e.dono_id
+                   WHERE e.tipo_registo = 'externo' AND e.data_saida IS NULL
+                   ORDER BY LOWER(d.nome), LOWER(a.nome)"""
+            )
+            linhas = cur.fetchall()
+            moradas = {dono: morada_do_dono(cur, dono) for dono in {r[3] for r in linhas}}
+    return [
+        {
+            "estadia_id": eid, "animal_id": aid, "animal": animal, "dono_id": dono, "proprietario": nome,
+            "texto": texto, "mapa": mapa, "ponto": (lambda p: {"lat": p[0], "lng": p[1]} if p else None)(_ponto_texto(mapa)),
+            "morada": moradas.get(dono),
+        }
+        for eid, aid, animal, dono, nome, texto, mapa in linhas
+    ]
+
+
+@router.get("/procurar")
+def procurar(texto: str, _user: dict = Depends(get_current_user)):
+    """Ponto de uma morada (procurar no mapa)."""
+    p = calculo.procurar_morada(texto)
+    if not p:
+        raise _erro(404, "web.trips.error.address_not_found")
+    return {"lat": round(p[0], 6), "lng": round(p[1], 6)}
+
+
 # ── Voltas ────────────────────────────────────────────────────────────────
 
 def _volta_do_dia(cur, utilizador: str, dia: date, em: datetime, iniciar: bool = False) -> int:

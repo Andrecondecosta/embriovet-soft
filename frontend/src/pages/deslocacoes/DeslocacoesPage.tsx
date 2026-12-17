@@ -18,7 +18,7 @@ import {
   Tag,
   Typography,
 } from "antd";
-import { AimOutlined, CarOutlined, DeleteOutlined, EnvironmentOutlined } from "@ant-design/icons";
+import { CarOutlined, DeleteOutlined, EnvironmentOutlined } from "@ant-design/icons";
 import { Button as MButton, Dialog, DotLoading, List, Popup, Stepper } from "antd-mobile";
 
 import { api, ficouOffline } from "../../api/client";
@@ -176,6 +176,7 @@ export function DeslocacoesPage() {
   const t = useT();
   const isMobile = useIsMobile();
   const user = useUser();
+  const navigate = useNavigate();
   const gestor = GESTORES.includes(user.nivel);
   const hoje = useVoltaHoje();
   const [periodo, setPeriodo] = useState<[Dayjs, Dayjs]>([dayjs().startOf("month"), dayjs()]);
@@ -188,8 +189,22 @@ export function DeslocacoesPage() {
   const clinica = useQuery({ queryKey: ["voltas", "clinica"], queryFn: () => api<{ lat: number; lng: number } | null>("/voltas/clinica") });
   const pessoas = [...new Map((lista.data ?? []).map((v) => [v.utilizador, v.nome])).entries()];
 
+  // A localização da clínica e a dos cavalos editam-se em Definições › Deslocações.
   const semClinica = clinica.isSuccess && !clinica.data;
-  const avisoClinica = semClinica && (gestor ? <LocalClinica /> : <Alert type="warning" showIcon title={t("web.trips.no_clinic_ask")} />);
+  const avisoClinica = semClinica && (
+    <Alert
+      type="warning"
+      showIcon
+      title={gestor ? t("web.trips.no_clinic") : t("web.trips.no_clinic_ask")}
+      action={
+        gestor && (
+          <Button size="small" onClick={() => navigate("/definicoes/deslocacoes")}>
+            {t("web.trips.go_settings")}
+          </Button>
+        )
+      }
+    />
+  );
 
   if (isMobile)
     return (
@@ -207,11 +222,6 @@ export function DeslocacoesPage() {
               .map((v) => <VoltaLinhaMovel key={v.id} v={v} />)
           )}
         </List>
-        {gestor && clinica.data && (
-          <div style={{ padding: 12 }}>
-            <LocalClinica atual={clinica.data} />
-          </div>
-        )}
       </>
     );
 
@@ -265,7 +275,6 @@ export function DeslocacoesPage() {
           ]}
         />
       </Card>
-      {gestor && clinica.data && <LocalClinica atual={clinica.data} />}
     </Flex>
   );
 }
@@ -578,42 +587,5 @@ function VoltaDetalhe({ v, hoje = false, embutida = false, carregando = false }:
       {acertarKm}
       {janelaPartes}
     </Card>
-  );
-}
-
-/** Localização da clínica (de onde saem e para onde voltam as voltas). */
-function LocalClinica({ atual }: { atual?: { lat: number; lng: number } }) {
-  const t = useT();
-  const [texto, setTexto] = useState(atual ? `${atual.lat}, ${atual.lng}` : "");
-  const gravar = useVoltasMutation((p: { lat: number; lng: number }) => api("/voltas/clinica", "PUT", p));
-  const notifyError = useNotifyError();
-  const usarAqui = async () => {
-    const p = await pontoGps();
-    if (!p) return notifyError(new Error("gps"));
-    setTexto(`${p.lat}, ${p.lng}`);
-    gravar.mutate(p, { onSuccess: () => notifySuccess(t("web.trips.clinic_saved")) });
-  };
-  const guardar = () => {
-    const m = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/.exec(texto);
-    if (m) gravar.mutate({ lat: Number(m[1]), lng: Number(m[2]) }, { onSuccess: () => notifySuccess(t("web.trips.clinic_saved")) });
-  };
-  return (
-    <Alert
-      type={atual ? "info" : "warning"}
-      showIcon
-      title={atual ? t("web.trips.clinic") : t("web.trips.no_clinic")}
-      description={
-        <Flex vertical gap={8}>
-          <Typography.Text type="secondary">{t("web.trips.clinic_help")}</Typography.Text>
-          <Space wrap>
-            <Button icon={<AimOutlined />} loading={gravar.isPending} onClick={() => void usarAqui()}>
-              {t("web.trips.use_here")}
-            </Button>
-            <Input style={{ width: 220 }} placeholder="41.1496, -8.6110" value={texto} onChange={(e) => setTexto(e.target.value)} />
-            <Button onClick={guardar}>{t("web.trips.save")}</Button>
-          </Space>
-        </Flex>
-      }
-    />
   );
 }

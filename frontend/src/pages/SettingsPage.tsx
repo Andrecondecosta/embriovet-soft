@@ -11,6 +11,7 @@ import { MarcaTab, IdiomaTab } from "./settings/MarcaTab";
 import { AlojamentosTab } from "./settings/AlojamentosTab";
 import { UtilizadoresTab } from "./settings/UtilizadoresTab";
 import { BackupTab } from "./settings/BackupTab";
+import { DeslocacoesTab } from "./settings/DeslocacoesTab";
 
 // Mesmos separadores e permissões que `definicoes_page.py`: Utilizadores e
 // Cópia de segurança só para Administrador.
@@ -18,6 +19,7 @@ const TABS = [
   { id: "marca", label: "web.settings.tab.brand", admin: false },
   { id: "alojamentos", label: "web.settings.tab.housing", admin: false },
   { id: "proprietarios", label: "web.settings.tab.owners", admin: false },
+  { id: "deslocacoes", label: "web.settings.tab.trips", admin: false },
   { id: "utilizadores", label: "web.settings.tab.users", admin: true },
   { id: "backup", label: "web.settings.tab.backup", admin: true },
   { id: "idioma", label: "web.settings.tab.language", admin: false },
@@ -37,6 +39,7 @@ export function SettingsPage({ user }: { user: User }) {
       marca: <MarcaTab />,
       alojamentos: <AlojamentosTab />,
       proprietarios: <OwnersTab />,
+      deslocacoes: <DeslocacoesTab />,
       utilizadores: <UtilizadoresTab />,
       backup: <BackupTab />,
       idioma: <IdiomaTab />,

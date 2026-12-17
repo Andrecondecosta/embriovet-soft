@@ -151,3 +151,15 @@ def test_editar_km_de_cada_cliente(volta):
     c.post(f"/api/voltas/{v['id']}/repor")
     v = c.get("/api/voltas/hoje").json()
     assert v["partes_manuais"] is False and {p["dono_id"] for p in v["partes"]} == {d1, d2}
+
+
+def test_locais_dos_cavalos_externos(volta):
+    c = volta["c"]
+    aid, dono = _externa(volta, "Local")
+    eid = _todas("SELECT id FROM estadias WHERE animal_id = %s", (aid,))[0][0]
+    assert c.put(f"/api/estadias/{eid}/localizacao", json={"texto": "Herdade X", "mapa": "41.3, -8.2"}).status_code == 200
+    l = next(x for x in c.get("/api/voltas/locais").json() if x["estadia_id"] == eid)
+    assert l["texto"] == "Herdade X" and l["ponto"] == {"lat": 41.3, "lng": -8.2} and l["dono_id"] == dono
+    # A localização da clínica muda-se (Gestor).
+    assert c.put("/api/voltas/clinica", json={"lat": 41.5, "lng": -8.3}).status_code == 200
+    assert c.get("/api/voltas/clinica").json() == {"lat": 41.5, "lng": -8.3}

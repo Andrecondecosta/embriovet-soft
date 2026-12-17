@@ -2627,3 +2627,26 @@ for _k, *_txt in [
 ]:
     for _lang, _v in zip(("pt-PT", "en", "fr", "de"), _txt):
         WEB_TRANSLATIONS[_lang].setdefault(_k, _v)
+for _k, *_txt in [
+    ("web.settings.tab.trips", "Deslocações", "Trips", "Déplacements", "Fahrten"),
+    ("web.trips.go_settings", "Marcar em Definições", "Set in Settings", "Définir dans Paramètres", "In Einstellungen festlegen"),
+    ("web.trips.horses", "Localização dos cavalos (externos)", "Horses' locations (external)", "Emplacement des chevaux (externes)",
+     "Standorte der Pferde (extern)"),
+    ("web.trips.horses_help", "É o ponto de cada cliente nas deslocações (paragens marcadas no computador ou sem GPS). Toque num cavalo para mudar.",
+     "Each client's point for trips (stops marked on the computer or without GPS). Tap a horse to change it.",
+     "Le point de chaque client pour les déplacements. Touchez un cheval pour le modifier.",
+     "Der Punkt jedes Kunden für Fahrten. Pferd antippen zum Ändern."),
+    ("web.trips.no_horses", "Sem cavalos externos.", "No external horses.", "Aucun cheval externe.", "Keine externen Pferde."),
+    ("web.trips.horse", "Cavalo", "Horse", "Cheval", "Pferd"),
+    ("web.trips.place_text", "Local", "Place", "Lieu", "Ort"),
+    ("web.trips.place_text_ph", "Ex.: Herdade do Monte, Évora", "E.g. Monte farm, Évora", "Ex. : Herdade do Monte, Évora", "z. B. Hof Monte, Évora"),
+    ("web.trips.point", "Ponto no mapa", "Map point", "Point sur la carte", "Kartenpunkt"),
+    ("web.trips.see_point", "Ver no mapa", "See on map", "Voir sur la carte", "Auf der Karte"),
+    ("web.trips.address", "Morada a procurar", "Address to search", "Adresse à chercher", "Adresse suchen"),
+    ("web.trips.search", "Procurar", "Search", "Chercher", "Suchen"),
+    ("web.trips.location_saved", "Localização gravada.", "Location saved.", "Emplacement enregistré.", "Standort gespeichert."),
+    ("web.trips.error.address_not_found", "Morada não encontrada no mapa.", "Address not found on the map.", "Adresse introuvable.",
+     "Adresse nicht gefunden."),
+]:
+    for _lang, _v in zip(("pt-PT", "en", "fr", "de"), _txt):
+        WEB_TRANSLATIONS[_lang].setdefault(_k, _v)
