@@ -76,6 +76,8 @@ const nDias = (l: { inicio: string; fim: string }) =>
 
 /** Sémen: só os totais por garanhão (os lotes juntos), como na tabela do "Por faturar". */
 const soSemen = (linhas: PorFaturar[]) => linhas.length > 0 && linhas.every((l) => l.tipo === "armazenamento");
+/** Só deslocações (km num dia): colunas Data e Km, sem palhetas. */
+const soKm = (linhas: PorFaturar[]) => linhas.length > 0 && linhas.every((l) => l.tipo === "deslocacao");
 type FilaSemen = Troco & { garanhao: string; i: number; n: number };
 function filasSemen(linhas: PorFaturar[]): FilaSemen[] {
   return agruparPorGaranhao(linhas)
@@ -102,6 +104,14 @@ function useTextosResumo() {
       `${dataCurta(m.data)}: ${t("web.billing.mov.out", { count: m.quantidade })} — ${t(`web.billing.mov.${m.tipo}`, { detalhe: m.detalhe ?? "—" })}`,
     dias: (l: { inicio: string; fim: string; tipo?: string; quantidade?: number }) =>
       l.tipo === "deslocacao" ? `${l.quantidade} km` : t("web.billing.days", { count: nDias(l) }),
+    // Deslocações: uma volta é num dia (a data, não um período).
+    periodo: (l: { inicio: string; fim: string; tipo?: string }) =>
+      l.tipo === "deslocacao" && l.inicio === l.fim ? dataCurta(l.inicio) : `${dataCurta(l.inicio)} – ${dataCurta(l.fim)}`,
+    /** Títulos: nas deslocações "Data" e "Km" (sem palhetas). */
+    cabecalhos: (km: boolean) =>
+      km
+        ? [t("web.billing.col.description"), t("web.billing.col.date"), t("web.billing.col.km")]
+        : [t("web.billing.col.what"), t("web.billing.col.period"), t("web.billing.col.straws"), t("web.billing.col.days")],
     palhetas: (l: PorFaturar) =>
       l.tipo === "armazenamento" && l.palhetas != null
         ? t("web.billing.straws", { count: l.palhetas })
@@ -546,7 +556,7 @@ export function ResumoFaturar({
                 : g.linhas.map((l) => (
                 <div key={l.k}>
                   <List.Item
-                    description={`${dataCurta(l.inicio)} – ${dataCurta(l.fim)}`}
+                    description={tx.periodo(l)}
                     extra={[tx.palhetas(l), tx.dias(l)]
                       .filter(Boolean)
                       .join(" · ")}
@@ -774,7 +784,7 @@ export function ResumoFaturar({
                   dataSource={g.linhas}
                   columns={[
                     {
-                      title: t("web.billing.col.what"),
+                      title: soKm(g.linhas) ? t("web.billing.col.description") : t("web.billing.col.what"),
                       render: (_, l) => (
                         <>
                           <Tag
@@ -801,9 +811,12 @@ export function ResumoFaturar({
                       ),
                     },
                     {
-                      title: t("web.billing.col.period"),
+                      title: soKm(g.linhas) ? t("web.billing.col.date") : t("web.billing.col.period"),
                       width: 250,
-                      render: (_, l) => (
+                      render: (_, l) =>
+                        l.tipo === "deslocacao" ? (
+                          tx.periodo(l)
+                        ) : (
                           // Clicar nas datas muda só esta linha.
                           <DatePicker.RangePicker
                             size="small"
@@ -826,13 +839,17 @@ export function ResumoFaturar({
                           />
                         ),
                     },
+                    ...(soKm(g.linhas)
+                      ? []
+                      : [
+                          {
+                            title: t("web.billing.col.straws"),
+                            align: "right" as const,
+                            render: (_: unknown, l: LinhaResumo) => tx.palhetas(l),
+                          },
+                        ]),
                     {
-                      title: t("web.billing.col.straws"),
-                      align: "right",
-                      render: (_, l) => tx.palhetas(l),
-                    },
-                    {
-                      title: t("web.billing.col.days"),
+                      title: soKm(g.linhas) ? t("web.billing.col.km") : t("web.billing.col.days"),
                       align: "right",
                       render: (_, l) => tx.dias(l),
                     },
@@ -1040,12 +1057,7 @@ function FolhaImpressao({
             <table style={{ width: "100%", borderCollapse: "collapse" }}>
               <thead>
                 <tr>
-                  {[
-                    t("web.billing.col.what"),
-                    t("web.billing.col.period"),
-                    t("web.billing.col.straws"),
-                    t("web.billing.col.days"),
-                  ].map((h) => (
+                  {tx.cabecalhos(soKm(g.linhas)).map((h) => (
                     <th
                       key={h}
                       style={{
@@ -1066,12 +1078,12 @@ function FolhaImpressao({
                       {tx.tipo(l)} — {l.descricao}
                       {comDetalhe && l.detalhe?.length ? <div style={{ fontSize: 11, color: "#555" }}>{l.detalhe.join(" · ")}</div> : null}
                     </td>
-                    <td style={celula}>
-                      {dataCurta(l.inicio)} – {dataCurta(l.fim)}
-                    </td>
-                    <td style={{ ...celula, textAlign: "right" }}>
-                      {tx.palhetas(l)}
-                    </td>
+                    <td style={celula}>{tx.periodo(l)}</td>
+                    {!soKm(g.linhas) && (
+                      <td style={{ ...celula, textAlign: "right" }}>
+                        {tx.palhetas(l)}
+                      </td>
+                    )}
                     <td style={{ ...celula, textAlign: "right" }}>
                       {tx.dias(l)}
                     </td>

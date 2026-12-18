@@ -103,6 +103,15 @@ function useTextos() {
   return {
     dono: (l: { dono_nome: string | null }) => l.dono_nome ?? t("web.billing.no_owner"),
     tipo: (x: TipoFat) => t(`web.billing.type.${x}`),
+    // Títulos das colunas: nas deslocações "Data" e "Km" em vez de "Período" e "Dias".
+    colOque: (x: TipoFat) => t(x === "deslocacao" ? "web.billing.col.description" : "web.billing.col.what"),
+    colPeriodo: (x: TipoFat) => t(x === "deslocacao" ? "web.billing.col.date" : "web.billing.col.period"),
+    colDias: (x: TipoFat) => t(x === "deslocacao" ? "web.billing.col.km" : "web.billing.col.days"),
+    /** "Total: 26 dias" / "Total: 92.5 km" (e com as selecionadas). */
+    total: (x: TipoFat, dias: number, linhas = 0) =>
+      x === "deslocacao"
+        ? t(linhas ? "web.billing.summary_km" : "web.billing.total_km", { linhas, km: Math.round(dias * 10) / 10 })
+        : t(linhas ? "web.billing.summary" : "web.billing.total", { linhas, dias }),
     // Deslocações: a quantidade são km (uma volta num dia).
     dias: (l: Linha) => (l.tipo === "deslocacao" ? `${l.quantidade} km` : t("web.billing.days", { count: nDias(l) })),
     palhetas: (l: Linha) => (l.tipo === "armazenamento" && l.palhetas != null ? t("web.billing.straws", { count: l.palhetas }) : ""),
@@ -115,8 +124,9 @@ function useTextos() {
         : [l.tipo === "armazenamento" && t("web.billing.straws", { count: l.palhetas! }), t("web.billing.days", { count: nDias(l) })]
             .filter(Boolean)
             .join(" · "),
+    // Deslocações: uma volta é num dia (a data, não um período).
     periodo: (l: { inicio: string; fim: string; tipo: TipoFat; saida?: string | null }) =>
-      `${dataCurta(l.inicio)} – ${dataCurta(l.fim)}` +
+      (l.tipo === "deslocacao" && l.inicio === l.fim ? dataCurta(l.inicio) : `${dataCurta(l.inicio)} – ${dataCurta(l.fim)}`) +
       (l.tipo === "estadia" && l.saida === null && l.fim === dayjs().format(ISO) ? ` (${t("web.billing.ongoing")})` : ""),
   };
 }
@@ -343,9 +353,7 @@ function PorFaturarTab() {
         n: contaGrupos.length,
         q: contaGrupos.reduce((s, g) => s + g.quantidade, 0),
       })
-    : escolhidas.length
-      ? t("web.billing.summary", { linhas: escolhidas.length, dias })
-      : t("web.billing.total", { dias });
+    : tx.total(tipo, dias, escolhidas.length);
 
   const exportar = () =>
     semen
@@ -364,6 +372,12 @@ function PorFaturarTab() {
           grupos.flatMap((g) =>
             g.trocos.map((tr) => [seguro(tx.dono(g)), seguro(g.garanhao), tr.palhetas, tr.diferenca ?? "", tr.inicio, tr.fim, tr.dias, tr.quantidade]),
           ),
+        )
+      : tipo === "deslocacao"
+      ? baixarCsv(
+          `por-faturar-deslocacoes_${p.filtro.inicio}_${p.filtro.fim}.csv`,
+          [t("label.owner"), t("web.billing.col.description"), t("web.billing.col.date"), t("web.billing.col.km")],
+          linhas.map((l) => [seguro(tx.dono(l)), seguro(l.descricao), l.inicio, l.quantidade]),
         )
       : baixarCsv(
       `por-faturar_${p.filtro.inicio}_${p.filtro.fim}.csv`,
@@ -485,7 +499,7 @@ function PorFaturarTab() {
         columns={[
           { title: t("label.owner"), render: (_, l) => tx.dono(l), sorter: (a, b) => tx.dono(a).localeCompare(tx.dono(b)), defaultSortOrder: "ascend" },
           {
-            title: t("web.billing.col.what"),
+            title: tx.colOque(tipo),
             render: (_, l) => (
               <>
                 {l.descricao}
@@ -493,8 +507,8 @@ function PorFaturarTab() {
               </>
             ),
           },
-          { title: t("web.billing.col.period"), render: (_, l) => tx.periodo(l) },
-          { title: t("web.billing.col.days"), align: "right", render: (_, l) => <Typography.Text strong>{tx.dias(l)}</Typography.Text> },
+          { title: tx.colPeriodo(tipo), render: (_, l) => tx.periodo(l) },
+          { title: tx.colDias(tipo), align: "right", render: (_, l) => <Typography.Text strong>{tx.dias(l)}</Typography.Text> },
         ]}
       />
       )}
@@ -647,7 +661,7 @@ function FaturadoTab() {
   const exportar = () =>
     baixarCsv(
       `faturado_${p.filtro.inicio}_${p.filtro.fim}.csv`,
-      [t("web.billing.col.invoice"), t("web.billing.col.invoice_date"), t("label.owner"), t("web.billing.col.what"), t("web.billing.col.period"), "", t("web.billing.col.straws"), t("web.billing.col.days"), t("web.billing.col.by"), t("web.billing.cancelled")],
+      [t("web.billing.col.invoice"), t("web.billing.col.invoice_date"), t("label.owner"), tx.colOque(tipo), tx.colPeriodo(tipo), "", t("web.billing.col.straws"), tx.colDias(tipo), t("web.billing.col.by"), t("web.billing.cancelled")],
       linhas.map((l) => [
         seguro(l.fatura_numero),
         l.fatura_data,
@@ -656,7 +670,7 @@ function FaturadoTab() {
         l.inicio,
         l.fim,
         l.tipo === "armazenamento" ? (l.palhetas ?? t("web.billing.straw_days", { count: l.quantidade })) : "",
-        nDias(l),
+        l.tipo === "deslocacao" ? l.quantidade : nDias(l),
         l.criado_por,
         l.anulada ? l.motivo_anulacao : "",
       ]),
@@ -669,7 +683,7 @@ function FaturadoTab() {
         <div style={{ padding: 8, background: "#fff" }}>
           <PeriodoMobile p={p} />
           <SearchBar style={{ marginTop: 8 }} placeholder={t("web.billing.search_invoice")} value={fatura} onChange={setFatura} />
-          <div style={{ color: "#999", fontSize: 13, marginTop: 8 }}>{t("web.billing.total", { dias })}</div>
+          <div style={{ color: "#999", fontSize: 13, marginTop: 8 }}>{tx.total(tipo, dias)}</div>
         </div>
         {q.isPending ? (
           <div style={{ textAlign: "center", padding: 24 }}>
@@ -711,7 +725,7 @@ function FaturadoTab() {
       </FiltrosDesktop>
       {q.isError && <Alert type="error" showIcon title={errorMessage(q.error)} style={{ marginBottom: 12 }} />}
       <Flex justify="space-between" align="center" gap={8} wrap style={{ marginBottom: 8 }}>
-        <Typography.Text type="secondary">{t("web.billing.total", { dias })}</Typography.Text>
+        <Typography.Text type="secondary">{tx.total(tipo, dias)}</Typography.Text>
         <Button icon={<DownloadOutlined />} disabled={!linhas.length} onClick={exportar}>
           {t("web.billing.export")}
         </Button>
@@ -743,14 +757,14 @@ function FaturadoTab() {
           { title: t("web.billing.col.invoice_date"), render: (_, l) => dataCurta(l.fatura_data) },
           { title: t("label.owner"), render: (_, l) => tx.dono(l) },
           {
-            title: t("web.billing.col.what"),
+            title: tx.colOque(tipo),
             render: (_, l) => (
               <>
                 {l.descricao}
               </>
             ),
           },
-          { title: t("web.billing.col.period"), render: (_, l) => tx.periodo(l) },
+          { title: tx.colPeriodo(tipo), render: (_, l) => tx.periodo(l) },
           ...(tipo === "armazenamento"
             ? [
                 {
@@ -760,7 +774,7 @@ function FaturadoTab() {
                 },
               ]
             : []),
-          { title: t("web.billing.col.days"), align: "right", render: (_, l) => tx.dias(l) },
+          { title: tx.colDias(tipo), align: "right", render: (_, l) => tx.dias(l) },
           { title: t("web.billing.col.by"), dataIndex: "criado_por" },
           {
             title: "",
@@ -1035,7 +1049,9 @@ function AtrasoTab() {
         ? t("web.billing.stays_n", { count: c.itens })
         : tipo === "embriao"
           ? t("web.embryo.n_embryos", { n: c.itens })
-          : t("web.stock.n_lots", { count: c.itens })
+          : tipo === "deslocacao"
+            ? t("web.billing.trips_n", { count: c.itens })
+            : t("web.stock.n_lots", { count: c.itens })
     }`;
 
   const cartao = (

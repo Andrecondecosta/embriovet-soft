@@ -326,7 +326,7 @@ def _deslocacoes(cur, inicio: date, fim: date, dono_id: int | None, ids: list[in
     return [
         {
             "tipo": "deslocacao", "ref_id": kid, "dono_id": dono, "dono_nome": nome,
-            "descricao": f"Deslocação {dia:%d/%m/%Y} · {quem}", "km": float(k), "limite": (dia, dia),
+            "descricao": f"Deslocação · {quem}", "km": float(k), "limite": (dia, dia),
             "detalhe": [*feito[(user, dia)].get(dono, []), *([nota] if nota else [])],
         }
         for kid, dono, nome, dia, k, quem, user, nota in linhas

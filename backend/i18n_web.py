@@ -2599,6 +2599,12 @@ for _k, *_txt in [
      "Déplacements : les km de chaque client par tournée. Factures de déplacements uniquement.",
      "Fahrten: die km jedes Kunden pro Tour. Nur Fahrtrechnungen."),
     ("web.billing.total_km", "Total: {km} km", "Total: {km} km", "Total : {km} km", "Summe: {km} km"),
+    ("web.billing.summary_km", "{linhas} selecionadas · {km} km", "{linhas} selected · {km} km", "{linhas} sélectionnées · {km} km", "{linhas} ausgewählt · {km} km"),
+    ("web.billing.col.date", "Data", "Date", "Date", "Datum"),
+    ("web.billing.col.km", "Km", "Km", "Km", "Km"),
+    ("web.billing.col.description", "Descrição", "Description", "Description", "Beschreibung"),
+    ("web.billing.trips_n_one", "{count} deslocação", "{count} trip", "{count} déplacement", "{count} Fahrt"),
+    ("web.billing.trips_n", "{count} deslocações", "{count} trips", "{count} déplacements", "{count} Fahrten"),
     ("web.offline.what.volta", "Deslocação (km)", "Trip (km)", "Déplacement (km)", "Fahrt (km)"),
 ]:
     for _lang, _v in zip(("pt-PT", "en", "fr", "de"), _txt):
