@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import dayjs, { type Dayjs } from "dayjs";
-import { Alert, Button, Card, Col, DatePicker, Flex, Popover, Row, Select, Space, Statistic, Switch, Table, Tag, Tooltip, Typography } from "antd";
+import { Alert, Button, Card, Col, DatePicker, Flex, Input, Modal, Popover, Row, Select, Space, Statistic, Switch, Table, Tag, Tooltip, Typography } from "antd";
 import { CheckOutlined, CloseOutlined, DownloadOutlined, EnvironmentOutlined, FilterOutlined, LeftOutlined, RightOutlined, WarningOutlined } from "@ant-design/icons";
 import {
   Button as MButton,
@@ -11,6 +11,7 @@ import {
   DotLoading,
   ErrorBlock,
   Grid,
+  Input as MInput,
   List,
   Popup,
   SearchBar,
@@ -87,6 +88,11 @@ const CONSULTAS = new Set([
   "transferencia_embriao",
 ]);
 const SEMPRE_URGENTES = new Set(["inseminar", "induzir"]);
+// Só os tratamentos se confirmam / cancelam à mão (as consultas fecham-se na
+// consulta); ao confirmar pergunta-se quem fez e uma observação.
+const TRATAMENTOS = new Set(["tratamento", "induzir"]);
+const podeConcluir = (a: Tarefa) => !CONSULTAS.has(a.tipo) && !PEDEM_RESPOSTA.has(a.tipo);
+const podeCancelar = (a: Tarefa) => !CONSULTAS.has(a.tipo);
 const CORES = { vermelho: "#dc2626", amarelo: "#d48806", verde: "#389e0d" } as const;
 type Cor = keyof typeof CORES;
 
@@ -191,6 +197,8 @@ function useTrabalho() {
   const dono = params.get("dono");
   // Égua do "Inseminar" escolhido (fica montada para a janela do fresco abrir a seguir).
   const [semen, setSemen] = useState<{ id: number; aberto: boolean } | null>(null);
+  // Tratamento a confirmar (pergunta quem fez e a observação).
+  const [feito, setFeito] = useState<Tarefa | null>(null);
   // Filtro por tipo: tratamentos (amarelo), consultas e diagnósticos (verde), urgentes (vermelho).
   const tipoSel = (TIPOS_TRABALHO.find((x) => x === params.get("tipo")) ?? "todos") as TipoTrabalho;
   // Filtro: todas, só as que estão na clínica, ou só as externas.
@@ -219,8 +227,8 @@ function useTrabalho() {
 
   // Concluir / cancelar à mão (também as em atraso).
   const acao = useMutation({
-    mutationFn: ({ tarefa, como }: { tarefa: Tarefa; como: "concluir" | "cancelar" }) =>
-      api(`/trabalho/${tarefa.tarefa_id}/${como}`, "POST", como === "concluir" ? {} : undefined),
+    mutationFn: ({ tarefa, como, corpo }: { tarefa: Tarefa; como: "concluir" | "cancelar"; corpo?: { observacoes: string; feito_por: string } }) =>
+      api(`/trabalho/${tarefa.tarefa_id}/${como}`, "POST", como === "concluir" ? (corpo ?? {}) : undefined),
     // Sai logo da lista (sem esperar pela resposta); volta se der erro.
     onMutate: ({ tarefa }) =>
       queryClient.setQueriesData<Trabalho>({ queryKey: ["trabalho"] }, (d) =>
@@ -319,7 +327,13 @@ function useTrabalho() {
     titulo: () => (ehHoje ? t("web.daily.today_title") : t("web.daily.day_title", { dia: dia.format("DD/MM") })),
     // Noutro dia, "em atraso" é em relação a esse dia (o aviso do topo é sempre de hoje).
     tituloAtraso: () => (ehHoje ? t("web.daily.overdue") : t("web.daily.overdue_on", { dia: dia.format("DD/MM") })),
-    concluir: (tarefa: Tarefa) => acao.mutate({ tarefa, como: "concluir" }),
+    concluir: (tarefa: Tarefa) => (TRATAMENTOS.has(tarefa.tipo) ? setFeito(tarefa) : acao.mutate({ tarefa, como: "concluir" })),
+    feito,
+    fecharFeito: () => setFeito(null),
+    confirmarFeito: (observacoes: string, feito_por: string) => {
+      if (feito) acao.mutate({ tarefa: feito, como: "concluir", corpo: { observacoes, feito_por } });
+      setFeito(null);
+    },
     cancelar: (tarefa: Tarefa) => acao.mutate({ tarefa, como: "cancelar" }),
     textoCancelar: (tarefa: Tarefa) =>
       t("web.daily.cancel_confirm", { tipo: t(`web.task.${tarefa.tipo}`), nome: tarefa.animal ?? "—" }),
@@ -332,6 +346,7 @@ export function TrabalhoPage() {
   return (
     <>
       {x.semen && <EscolherSemen eguaId={x.semen.id} aberto={x.semen.aberto} onClose={x.fecharSemen} />}
+      <TratamentoFeito x={x} />
       {/* A volta de hoje (km): iniciar / terminar à mão de semear. */}
       {x.ehHoje && (
         <div style={{ marginBottom: useIsMobile() ? 0 : 12 }}>
@@ -340,6 +355,65 @@ export function TrabalhoPage() {
       )}
       {useIsMobile() ? <TrabalhoMobile x={x} /> : <TrabalhoDesktop x={x} />}
     </>
+  );
+}
+
+/** Confirmar um tratamento feito: quem fez (por omissão quem confirma) e uma observação. */
+function TratamentoFeito({ x }: { x: T }) {
+  const t = useT();
+  const user = useUser();
+  const isMobile = useIsMobile();
+  const aberto = !!x.feito;
+  const pessoas = useQuery({
+    queryKey: ["opcoes", "utilizadores"],
+    queryFn: () => api<{ id: string; nome: string }[]>("/opcoes/utilizadores"),
+    enabled: aberto,
+  });
+  const [por, setPor] = useState(user.username);
+  const [obs, setObs] = useState("");
+  useEffect(() => {
+    if (!aberto) return;
+    setPor(user.username);
+    setObs("");
+  }, [aberto, user.username]);
+  const opcoes = (pessoas.data ?? [{ id: user.username, nome: user.nome || user.username }]).map((p) => ({ value: p.id, label: p.nome }));
+  const titulo = x.feito && `${t("web.daily.done_title")} — ${x.nome(x.feito)}${x.detalhe(x.feito) ? ` · ${x.detalhe(x.feito)}` : ""}`;
+  const ok = () => x.confirmarFeito(obs.trim(), por);
+  if (isMobile)
+    return (
+      <Popup
+        visible={aberto}
+        onMaskClick={x.fecharFeito}
+        bodyStyle={{ borderTopLeftRadius: 12, borderTopRightRadius: 12, padding: "14px 16px", paddingBottom: "calc(14px + env(safe-area-inset-bottom))" }}
+      >
+        <div style={{ fontWeight: 600, fontSize: 16, marginBottom: 10 }}>{titulo}</div>
+        <div style={{ fontSize: 13, color: "#999", marginBottom: 6 }}>{t("web.daily.done_by")}</div>
+        <Selector columns={2} showCheckMark={false} options={opcoes} value={[por]} onChange={(v) => v.length && setPor(v[0])} />
+        <div style={{ fontSize: 13, color: "#999", margin: "12px 0 6px" }}>{t("web.daily.done_notes")}</div>
+        <MInput value={obs} onChange={setObs} maxLength={300} clearable style={{ border: "1px solid #ddd", borderRadius: 6, padding: "6px 10px" }} />
+        <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
+          <MButton block onClick={x.fecharFeito}>
+            {t("web.common.cancel")}
+          </MButton>
+          <MButton block color="primary" onClick={ok}>
+            {t("web.daily.done_ok")}
+          </MButton>
+        </div>
+      </Popup>
+    );
+  return (
+    <Modal open={aberto} title={titulo} onCancel={x.fecharFeito} onOk={ok} okText={t("web.daily.done_ok")} cancelText={t("web.common.cancel")} width={440}>
+      <Flex vertical gap={12}>
+        <div>
+          <Typography.Text type="secondary">{t("web.daily.done_by")}</Typography.Text>
+          <Select style={{ width: "100%", marginTop: 4 }} showSearch optionFilterProp="label" options={opcoes} value={por} onChange={setPor} />
+        </div>
+        <div>
+          <Typography.Text type="secondary">{t("web.daily.done_notes")}</Typography.Text>
+          <Input style={{ marginTop: 4 }} value={obs} maxLength={300} onChange={(e) => setObs(e.target.value)} onPressEnter={ok} autoFocus />
+        </div>
+      </Flex>
+    </Modal>
   );
 }
 
@@ -371,11 +445,12 @@ function TrabalhoDesktop({ x }: { x: T }) {
     width: 76,
     render: (_: unknown, a: Tarefa) => (
       <Space size={2} onClick={(e) => e.stopPropagation()}>
-        {!PEDEM_RESPOSTA.has(a.tipo) && (
+        {podeConcluir(a) && (
           <Tooltip title={t("web.daily.complete")}>
             <Button size="small" type="text" icon={<CheckOutlined />} aria-label={t("web.daily.complete")} onClick={() => x.concluir(a)} />
           </Tooltip>
         )}
+        {podeCancelar(a) && (
         <Tooltip title={t("web.daily.cancel_task")}>
           <Button
             size="small"
@@ -394,6 +469,7 @@ function TrabalhoDesktop({ x }: { x: T }) {
             }
           />
         </Tooltip>
+        )}
       </Space>
     ),
   };
@@ -618,8 +694,8 @@ function TrabalhoMobile({ x }: { x: T }) {
     <SwipeAction
       key={a.tarefa_id}
       rightActions={[
-        ...(PEDEM_RESPOSTA.has(a.tipo) ? [] : [{ key: "concluir", text: t("web.daily.complete"), color: "primary", onClick: () => x.concluir(a) }]),
-        {
+        ...(podeConcluir(a) ? [{ key: "concluir", text: t("web.daily.complete"), color: "primary", onClick: () => x.concluir(a) }] : []),
+        ...(podeCancelar(a) ? [{
           key: "cancelar",
           text: t("web.daily.cancel_task"),
           color: "danger",
@@ -630,7 +706,7 @@ function TrabalhoMobile({ x }: { x: T }) {
               cancelText: t("web.daily.keep"),
               onConfirm: () => x.cancelar(a),
             }),
-        },
+        }] : []),
       ]}
     >
       <List.Item

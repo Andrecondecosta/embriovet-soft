@@ -48,6 +48,7 @@ def pacote(user: dict = Depends(get_current_user)):
         _tentar(r, f"/opcoes/proprietarios{sufixo}", lambda ativos=ativos: opcoes.proprietarios(ativos, user))
         _tentar(r, f"/opcoes/contentores{sufixo}", lambda: opcoes.contentores(user))
         _tentar(r, f"/opcoes/garanhoes{sufixo}", lambda: opcoes.garanhoes(user))
+    _tentar(r, "/opcoes/utilizadores", lambda: opcoes.utilizadores(user))
     _tentar(r, "/inseminacoes/lotes", lambda: inseminacoes.lotes(user))
     _tentar(r, "/inseminacoes/eguas", lambda: inseminacoes.eguas(user))
     _tentar(r, "/embrioes", lambda: embrioes.embrioes(False, user))

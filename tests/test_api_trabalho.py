@@ -129,9 +129,11 @@ def _ids(r):
 
 
 def test_concluir_e_cancelar_a_mao(client):
-    hoje, atrasada = _tarefa(0), _tarefa(4, "observacao_clinica")
-    # O D+1 fecha-se com a resposta (ovulação), não com "concluir".
+    hoje, atrasada = _tarefa(0), _tarefa(4, "tratamento")
+    # O D+1 fecha-se com a resposta (ovulação), não com "concluir"; as consultas na consulta.
     assert client.post(f"/api/trabalho/{hoje}/concluir", json={}).json()["detail"]["code"] == "web.work.error.needs_answer"
+    consulta = _tarefa(0, "observacao_clinica")
+    assert client.post(f"/api/trabalho/{consulta}/concluir", json={}).json()["detail"]["code"] == "web.work.error.needs_answer"
     feitas_antes = client.get("/api/trabalho").json()["resumo"]["feitas"]
     assert client.post(f"/api/trabalho/{atrasada}/concluir", json={}).status_code == 200
     assert client.post(f"/api/trabalho/{hoje}/cancelar").status_code == 200
@@ -283,3 +285,19 @@ def test_localizacao_da_egua_externa(client):
     assert client.put(f"/api/estadias/{eid}/localizacao", json={"texto": "Herdade X", "mapa": "38.57, -7.91"}).status_code == 200
     loc = client.get(f"/api/animais/{aid}").json()["localizacao"]
     assert loc["texto"] == "Herdade X" and loc["link"].endswith("destination=38.57,-7.91")
+
+
+def test_tratamento_feito_diz_quem_fez_e_entra_no_historial(client):
+    tid = _tarefa(0, "tratamento")
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("UPDATE trabalho_diario SET motivo = 'Tratamento: PG' WHERE id = %s RETURNING animal_id", (tid,))
+            aid = cur.fetchone()[0]
+            cur.execute("SELECT username FROM usuarios WHERE ativo AND username NOT LIKE %s LIMIT 1", (f"{PREFIXO}%",))
+            outro = cur.fetchone()[0]
+        conn.commit()
+    r = client.post(f"/api/trabalho/{tid}/concluir", json={"feito_por": "nao-existe", "observacoes": "x"})
+    assert r.json()["detail"]["code"] == "web.work.error.unknown_user"
+    assert client.post(f"/api/trabalho/{tid}/concluir", json={"feito_por": outro, "observacoes": " IM no pescoço "}).status_code == 200
+    h = client.get(f"/api/animais/{aid}/registos").json()["historico"]
+    assert [(x["utilizador"], x["tratamento"]) for x in h] == [(outro, {"texto": "PG", "observacoes": "IM no pescoço"})]

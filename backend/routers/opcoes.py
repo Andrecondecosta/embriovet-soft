@@ -1,5 +1,5 @@
 """Listas curtas para preencher seletores (proprietários, contentores,
-garanhões) — só id e nome, sem paginação."""
+garanhões, utilizadores) — só id e nome, sem paginação."""
 
 from __future__ import annotations
 
@@ -28,6 +28,14 @@ def proprietarios(apenas_ativos: bool = False, _user: dict = Depends(get_current
 def contentores(_user: dict = Depends(get_current_user)):
     # Ordem natural (C2 antes de C10).
     return _lista(r"SELECT id, codigo FROM contentores WHERE ativo = TRUE ORDER BY LOWER(regexp_replace(codigo, '\d+', '', 'g')), NULLIF(regexp_replace(codigo, '\D', '', 'g'), '')::bigint NULLS FIRST, codigo")
+
+
+@router.get("/utilizadores")
+def utilizadores(_user: dict = Depends(get_current_user)):
+    """Quem pode ter feito um tratamento (id = username)."""
+    return _lista(
+        "SELECT username, COALESCE(NULLIF(TRIM(nome_completo), ''), username) FROM usuarios WHERE ativo = TRUE ORDER BY 2"
+    )
 
 
 @router.get("/garanhoes")

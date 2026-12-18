@@ -351,6 +351,32 @@ def _transferencias(animal_id: int, limite: int = 10) -> list[dict]:
     ]
 
 
+def _tratamentos_feitos(animal_id: int, limite: int = 10) -> list[dict]:
+    """Tratamentos marcados confirmados no Trabalho diário (quem fez e a
+    observação) — no Diário clínico entre os exames (só leitura)."""
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT id, COALESCE(concluida_em, data_conclusao::timestamp), concluida_por, tipo, motivo, observacoes_conclusao
+                FROM trabalho_diario
+                WHERE animal_id = %s AND tipo IN ('tratamento', 'induzir') AND concluida AND NOT COALESCE(cancelada, FALSE)
+                  AND concluida_em IS NOT NULL
+                ORDER BY concluida_em DESC LIMIT %s
+                """,
+                (animal_id, limite),
+            )
+            rows = cur.fetchall()
+    return [
+        {
+            "id": tid, "data_registo": quando.isoformat(timespec="seconds"), "dados": {}, "prioritario": False,
+            "utilizador": por, "antigo": False,
+            "tratamento": {"texto": (motivo or "").removeprefix("Tratamento: ") or tipo, "observacoes": obs},
+        }
+        for tid, quando, por, tipo, motivo, obs in rows
+    ]
+
+
 def _antigos(animal_id: int, limite: int = 10) -> list[dict]:
     """Registos do diário antigo, convertidos para o mesmo formato (só leitura)."""
     with get_connection() as conn:
@@ -397,7 +423,10 @@ def listar(animal_id: int, todos: bool = False, _user: dict = Depends(get_curren
     n = 5000 if todos else 10
     # As inseminações entram na mesma cronologia que os exames.
     historico = sorted(
-        _novos(animal_id, n) + _antigos(animal_id, n) + _inseminacoes(animal_id, n) + _transferencias(animal_id, n), key=lambda r: r["data_registo"] or "", reverse=True
+        _novos(animal_id, n) + _antigos(animal_id, n) + _inseminacoes(animal_id, n) + _transferencias(animal_id, n)
+        + _tratamentos_feitos(animal_id, n),
+        key=lambda r: r["data_registo"] or "",
+        reverse=True,
     )[:n]
     tratamentos = [
         {"data_registo": r["data_registo"], "texto": resumo_tx(Tratamento(**r["dados"]["TX"]))}

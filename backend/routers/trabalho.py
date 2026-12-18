@@ -94,11 +94,16 @@ def _situacao(tarefas: list[dict]) -> None:
 
 class ConcluirIn(BaseModel):
     observacoes: str | None = None
+    # Quem fez (username); por omissão quem confirma.
+    feito_por: str | None = None
 
 
 # Estas fecham-se com a resposta (registo clínico, DG ou a inseminação),
 # não com "concluir": senão a ovulação / o diagnóstico ficam por saber.
 PEDEM_RESPOSTA = ("verificar_ovulacao", "diagnostico_gestacao", "confirmacao_gestacao", "segunda_confirmacao", "inseminar")
+# As consultas fecham-se abrindo a consulta (ou marcando a próxima); só se
+# confirmam à mão os tratamentos (e o que não é clínico, como colheitas).
+FECHAM_NA_CONSULTA = (*PEDEM_RESPOSTA, "observacao_clinica", "primeira_observacao", "transferencia_embriao")
 
 
 @router.post("/{tarefa_id:int}/concluir")
@@ -107,15 +112,22 @@ def concluir(tarefa_id: int, d: ConcluirIn, user: dict = Depends(get_current_use
         with conn.cursor() as cur:
             cur.execute("SELECT tipo FROM trabalho_diario WHERE id = %s", (tarefa_id,))
             row = cur.fetchone()
-            if row and row[0] in PEDEM_RESPOSTA:
+            if row and row[0] in FECHAM_NA_CONSULTA:
                 raise HTTPException(409, {"code": "web.work.error.needs_answer", "params": {}})
+            por = user["username"]
+            if d.feito_por and d.feito_por != por:
+                cur.execute("SELECT username FROM usuarios WHERE username = %s AND ativo = TRUE", (d.feito_por,))
+                if not cur.fetchone():
+                    raise HTTPException(422, {"code": "web.work.error.unknown_user", "params": {}})
+                por = d.feito_por
             cur.execute(
                 """
                 UPDATE trabalho_diario
-                SET concluida = TRUE, data_conclusao = equicore_hoje(), concluida_por = %s, observacoes_conclusao = %s
+                SET concluida = TRUE, data_conclusao = equicore_hoje(), concluida_em = NOW(), concluida_por = %s,
+                    observacoes_conclusao = %s
                 WHERE id = %s AND concluida = FALSE
                 """,
-                (user["username"][:50], (d.observacoes or "").strip() or None, tarefa_id),
+                (por[:50], (d.observacoes or "").strip() or None, tarefa_id),
             )
             feito = cur.rowcount
         conn.commit()

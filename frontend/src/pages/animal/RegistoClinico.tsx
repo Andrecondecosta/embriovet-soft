@@ -136,9 +136,11 @@ interface Historico {
     congelados: number;
     receptoras: { nome: string; data_diagnostico: string | null; resultado: string | null; estagio: string | null; grau: number | null }[];
   };
+  /** Tratamento marcado, confirmado no Trabalho diário (quem fez e a observação). */
+  tratamento?: { texto: string; observacoes: string | null };
 }
-/** Inseminação ou transferência: linhas só de leitura no historial. */
-const soLeitura = (h: Historico) => !!(h.inseminacao || h.transferencia);
+/** Inseminação, transferência ou tratamento feito: linhas só de leitura no historial. */
+const soLeitura = (h: Historico) => !!(h.inseminacao || h.transferencia || h.tratamento);
 
 /** "Rubi Real · Sémen fresco · Pendente" / "… · Congelado 2 palhetas · …". */
 function useTextoInseminacao() {
@@ -154,7 +156,7 @@ function useTextoInseminacao() {
       .filter(Boolean)
       .join(" · ");
 }
-const chaveHistorico = (h: Historico) => `${h.inseminacao ? "i" : h.transferencia ? "t" : h.antigo ? "a" : "n"}${h.id}`;
+const chaveHistorico = (h: Historico) => `${h.inseminacao ? "i" : h.transferencia ? "t" : h.tratamento ? "x" : h.antigo ? "a" : "n"}${h.id}`;
 
 /** "Bela de Évora (DG 16/12 · Pendente) · 2 congelados" / "Sem embrião". */
 function useTextoTransferencia() {
@@ -826,6 +828,11 @@ function useLinhasDetalhe() {
   const t = useT();
   const resumo = useResumo();
   return (h: Historico): [string, ReactNode][] => {
+    if (h.tratamento) {
+      const linhas: [string, ReactNode][] = [[t("web.task.tratamento"), h.tratamento.texto]];
+      if (h.tratamento.observacoes) linhas.push([t("web.daily.done_notes"), h.tratamento.observacoes]);
+      return linhas;
+    }
     if (h.transferencia) {
       const x = h.transferencia;
       const linhas: [string, ReactNode][] = [[t("label.garanhao"), x.garanhao ?? "—"]];
@@ -962,7 +969,9 @@ function useResumoLinha() {
   const textoIns = useTextoInseminacao();
   const textoTr = useTextoTransferencia();
   return (h: Historico) =>
-    h.transferencia
+    h.tratamento
+      ? `${t("web.task.tratamento")}: ${[h.tratamento.texto, h.tratamento.observacoes].filter(Boolean).join(" · ")}`
+      : h.transferencia
       ? `${t("web.task.transferencia_embriao")}: ${textoTr(h.transferencia)}`
       : h.inseminacao
       ? `${t(h.inseminacao.embriao_mae ? "web.embryo.tag" : "web.task.inseminar")}: ${textoIns(h.inseminacao)}`
@@ -1212,7 +1221,12 @@ export function RegistoClinico({
       key: f,
       onCell: (h: Historico) => (soLeitura(h) ? { colSpan: f === "OE" ? 7 : 0 } : h.antigo ? { colSpan: f === "OE" ? 6 : 0 } : {}),
       render: (_: unknown, h: Historico) =>
-        h.transferencia ? (
+        h.tratamento ? (
+          <>
+            <Tag color="gold">{t("web.task.tratamento")}</Tag>
+            {[h.tratamento.texto, h.tratamento.observacoes].filter(Boolean).join(" · ")}
+          </>
+        ) : h.transferencia ? (
           <>
             <Tag color="purple">{t("web.task.transferencia_embriao")}</Tag>
             {textoTr(h.transferencia)}
