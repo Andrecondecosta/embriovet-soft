@@ -628,7 +628,7 @@ def test_lavagem_com_produtos_e_sem_vezes(ctx):
     assert motivo == f"Tratamento: Ocitocina 8h · PG · Lavagem Betadine + DMSO + {outro}"
 
 
-def test_dg_positivo_sem_ovarios_e_proxima_consulta_e_a_confirmacao(ctx):
+def test_dg_positivo_sem_ovarios_e_a_confirmacao_serve_de_proxima_consulta(ctx):
     c, aid = ctx["c"], ctx["animal"](tarefa="verificar_ovulacao")
     _inseminada_ha(aid, 14)
     _exec(
@@ -643,9 +643,14 @@ def test_dg_positivo_sem_ovarios_e_proxima_consulta_e_a_confirmacao(ctx):
     r = c.post(f"/api/animais/{aid}/registos", json=_registo(DG="Positivo"))
     assert r.status_code == 201 and abertas("verificar_ovulacao") == []
     assert abertas("confirmacao_gestacao") == [(date.today() + timedelta(days=14),)]
-    # A próxima consulta noutro dia leva a confirmação para lá (e não fica outra consulta).
+    # A confirmação marcada pelo sistema serve de próxima consulta: muda-se o
+    # dia e confirma-se, sem marcar outra consulta por cima.
+    e = c.get(f"/api/animais/{aid}/proxima-consulta").json()
+    assert e["falta"] is True
+    conf = next(o for o in e["outras"] if o["tipo"] == "confirmacao_gestacao")
     dia = date.today() + timedelta(days=16)
-    assert c.put(f"/api/animais/{aid}/proxima-consulta", json={"data": dia.isoformat(), "mover_dg": True}).status_code == 200
+    r = c.put(f"/api/animais/{aid}/proxima-consulta/automaticas", json={"tarefas": [{"id": conf["id"], "data": dia.isoformat()}]})
+    assert r.status_code == 200
     assert abertas("confirmacao_gestacao") == [(dia,)] and abertas("observacao_clinica") == []
     assert c.get(f"/api/animais/{aid}/proxima-consulta").json()["falta"] is False
 
@@ -656,6 +661,14 @@ def test_dg_inconclusivo_repetir_no_dia_escolhido(ctx):
     assert c.post(f"/api/animais/{aid}/registos", json=_registo(DG="Inconclusivo")).status_code == 201
     repetir = "SELECT data_tarefa FROM trabalho_diario WHERE animal_id = %s AND motivo LIKE 'Repetir DG%%' AND NOT concluida"
     assert _todas(repetir, (aid,)) == [(date.today() + timedelta(days=2),)]
+    tid = c.get(f"/api/animais/{aid}/proxima-consulta").json()["outras"][0]["id"]
     dia = date.today() + timedelta(days=3)
-    assert c.put(f"/api/animais/{aid}/proxima-consulta", json={"data": dia.isoformat(), "mover_dg": True}).status_code == 200
+    assert c.put(f"/api/animais/{aid}/proxima-consulta/automaticas", json={"tarefas": [{"id": tid, "data": dia.isoformat()}]}).status_code == 200
     assert _todas(repetir, (aid,)) == [(dia,)]
+    # Sem nada marcado não se pode "confirmar": é preciso marcar a consulta.
+    _exec("UPDATE trabalho_diario SET concluida = TRUE WHERE animal_id = %s", (aid,))
+    r = c.put(f"/api/animais/{aid}/proxima-consulta/automaticas", json={"tarefas": []})
+    assert r.json()["detail"]["code"] == "web.next_visit.error.nothing_scheduled"
+    # Nem mudar para o passado.
+    r = c.put(f"/api/animais/{aid}/proxima-consulta/automaticas", json={"tarefas": [{"id": tid, "data": "2020-01-01"}]})
+    assert r.status_code == 422

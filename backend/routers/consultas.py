@@ -107,13 +107,13 @@ def estado(animal_id: int, user: dict = Depends(get_current_user)):
             # repetirem uma consulta no mesmo dia.
             cur.execute(
                 """
-                SELECT tipo, data_tarefa, motivo FROM trabalho_diario
+                SELECT id, tipo, data_tarefa, motivo FROM trabalho_diario
                 WHERE animal_id = %s AND concluida = FALSE AND data_tarefa >= equicore_hoje() AND tipo NOT IN %s
                 ORDER BY data_tarefa, id LIMIT 10
                 """,
                 (animal_id, TIPOS_CONSULTA),
             )
-            outras = [{"tipo": t, "data": d.isoformat(), "motivo": mo} for t, d, mo in cur.fetchall()]
+            outras = [{"id": i, "tipo": t, "data": d.isoformat(), "motivo": mo} for i, t, d, mo in cur.fetchall()]
             ins = _inseminar(cur, animal_id)
     from backend.routers.embrioes import dias_receptora
 
@@ -134,9 +134,6 @@ def estado(animal_id: int, user: dict = Depends(get_current_user)):
 class MarcarIn(BaseModel):
     data: date
     observacoes: str | None = Field(default=None, max_length=300)
-    # Depois de um DG (positivo → confirmação seguinte; inconclusivo/sem
-    # exame → repetir): o DG marcado passa para o dia escolhido.
-    mover_dg: bool = False
 
 
 @router.put("/{animal_id:int}/proxima-consulta")
@@ -149,22 +146,7 @@ def marcar(animal_id: int, d: MarcarIn, user: dict = Depends(get_current_user)):
         with conn.cursor() as cur:
             _egua(cur, animal_id)
             m = _marcada(cur, animal_id)
-            movido = None
-            if d.mover_dg:
-                cur.execute(
-                    """UPDATE trabalho_diario SET data_tarefa = %s, urgencia = %s,
-                              motivo = CASE WHEN %s = '' THEN motivo ELSE LEFT(motivo || ' — ' || %s, 500) END
-                       WHERE id = (SELECT id FROM trabalho_diario WHERE animal_id = %s AND NOT concluida
-                                   AND tipo IN ('diagnostico_gestacao', 'confirmacao_gestacao', 'segunda_confirmacao')
-                                   AND data_tarefa > equicore_hoje() ORDER BY data_tarefa, id LIMIT 1)
-                       RETURNING id""",
-                    (d.data, _urgencia(d.data), obs, obs, animal_id),
-                )
-                movido = cur.fetchone()
-            if movido:
-                # O DG marcado é a própria próxima consulta (não fica outra no mesmo dia).
-                _so_esta(cur, animal_id, date.min, user["username"])
-            elif m:
+            if m:
                 # Só uma consulta marcada por égua: marcar de novo muda-a.
                 cur.execute(
                     "UPDATE trabalho_diario SET data_tarefa = %s, motivo = %s, urgencia = %s, utilizador = %s WHERE id = %s",
@@ -180,8 +162,46 @@ def marcar(animal_id: int, d: MarcarIn, user: dict = Depends(get_current_user)):
                     (animal_id, _obter_estadia_activa(animal_id), d.data, motivo, _urgencia(d.data), user["username"][:50]),
                 )
                 manter = cur.fetchone()[0]
-            if not movido:
-                _so_esta(cur, animal_id, d.data, user["username"], manter)
+            _so_esta(cur, animal_id, d.data, user["username"], manter)
+            cur.execute(
+                "UPDATE animais SET falta_proxima_consulta = FALSE, consultas_terminadas_em = NULL, consultas_terminadas_por = NULL WHERE id = %s",
+                (animal_id,),
+            )
+        conn.commit()
+    return {"ok": True}
+
+
+class MudarIn(BaseModel):
+    id: int
+    data: date
+
+
+class AutomaticasIn(BaseModel):
+    tarefas: list[MudarIn] = Field(default_factory=list, max_length=20)
+
+
+@router.put("/{animal_id:int}/proxima-consulta/automaticas")
+def automaticas(animal_id: int, d: AutomaticasIn, user: dict = Depends(get_current_user)):
+    """O que o sistema já marcou sozinho (DG, confirmações, verificar
+    ovulação, tratamentos…) serve de próxima consulta: mudam-se as datas
+    (se for preciso) em vez de marcar outra consulta por cima."""
+    if any(x.data < dia_de_hoje() for x in d.tarefas):
+        raise _erro(422, "web.next_visit.error.past")
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            _egua(cur, animal_id)
+            for x in d.tarefas:
+                cur.execute(
+                    """UPDATE trabalho_diario SET data_tarefa = %s, urgencia = CASE WHEN tipo IN ('inseminar', 'induzir') THEN urgencia ELSE %s END
+                       WHERE id = %s AND animal_id = %s AND NOT concluida""",
+                    (x.data, _urgencia(x.data), x.id, animal_id),
+                )
+            cur.execute(
+                "SELECT 1 FROM trabalho_diario WHERE animal_id = %s AND NOT concluida AND data_tarefa >= equicore_hoje() LIMIT 1",
+                (animal_id,),
+            )
+            if not cur.fetchone():
+                raise _erro(409, "web.next_visit.error.nothing_scheduled")
             cur.execute(
                 "UPDATE animais SET falta_proxima_consulta = FALSE, consultas_terminadas_em = NULL, consultas_terminadas_por = NULL WHERE id = %s",
                 (animal_id,),

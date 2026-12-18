@@ -1009,13 +1009,7 @@ function PorEnviar({ animalId }: { animalId: number }) {
 const ovulou = (d: Dados) =>
   [d.OE, d.OD].some((o) => o?.foliculos.some((f) => f.achados.includes("OV"))) || d.OVU?.ovulacao === "sim";
 
-export function RegistoClinico({
-  animal,
-  onConsulta,
-}: {
-  animal: Animal;
-  onConsulta?: (ovulacao: string | null, dg?: string | null) => void;
-}) {
+export function RegistoClinico({ animal, onConsulta }: { animal: Animal; onConsulta?: (ovulacao: string | null) => void }) {
   const t = useT();
   const isMobile = useIsMobile();
   const navigate = useNavigate();
@@ -1356,7 +1350,7 @@ export function RegistoClinico({
         // Consulta gravada: marca-se já a próxima (obrigatório). Com ovulação,
         // primeiro pergunta-se o passo seguinte (diagnóstico, transferência, sem efeito).
         // Na receptora a OV é só o D0 (sem o quadro das dadoras).
-        onConsulta?.(ovulou(novo.dados) && animal.tipo !== "receptora" ? dayjs(novo.data).format("YYYY-MM-DD") : null, novo.dados.DG ?? null);
+        onConsulta?.(ovulou(novo.dados) && animal.tipo !== "receptora" ? dayjs(novo.data).format("YYYY-MM-DD") : null);
       }
       setNovo(null);
     } catch (err) {

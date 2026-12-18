@@ -16,7 +16,8 @@ export interface EstadoConsulta {
   falta: boolean;
   terminadas: boolean;
   marcada: { id: number; data: string; observacoes: string } | null;
-  outras: { tipo: string; data: string; motivo: string | null }[];
+  /** O que o sistema já marcou (DG, confirmações, tratamentos…): pode mudar-se o dia. */
+  outras: { id: number; tipo: string; data: string; motivo: string | null }[];
   /** "Inseminar" marcado (da indução): pode ser a própria próxima consulta. */
   inseminar: { id: number; data: string; motivo: string | null } | null;
   pode_terminar: boolean;
@@ -32,32 +33,18 @@ export const useEstadoConsulta = (animalId: number, ativo = true) =>
   });
 
 const PALAVRA = "TERMINAR";
-const TAREFAS_DG = ["diagnostico_gestacao", "confirmacao_gestacao", "segunda_confirmacao"];
-// DG inconclusivo / sem exame: volta a ver-se daqui a 2 dias.
-const DIAS_REPETIR_DG = 2;
 const DIAS = [1, 2, 3, 4, 5, 6, 7];
 const FMT = "YYYY-MM-DD";
 
 /**
- * Próxima consulta, depois de gravar uma consulta: marca-se o dia (1 a 7 dias
- * ou outra data), terminam-se as consultas da égua (escrevendo TERMINAR) ou
- * volta-se à ficha (continua a faltar — a etiqueta vermelha volta a abrir isto).
- * Depois de um DG sugere-se o dia: positivo → a confirmação seguinte;
- * inconclusivo / sem exame → daqui a 2 dias (o DG marcado vai para o dia escolhido).
+ * Próxima consulta, depois de gravar uma consulta. Se o sistema já marcou
+ * alguma coisa (DG, confirmações, verificar ovulação, tratamentos…), mostra-se
+ * com o dia para mudar e basta confirmar — não se marca outra por cima. Senão
+ * marca-se o dia (1 a 7 dias ou outra data), terminam-se as consultas da égua
+ * (escrevendo TERMINAR) ou volta-se à ficha (continua a faltar — a etiqueta
+ * vermelha volta a abrir isto).
  */
-export function ProximaConsulta({
-  animalId,
-  nome,
-  aberto,
-  dg,
-  onClose,
-}: {
-  animalId: number;
-  nome: string;
-  aberto: boolean;
-  dg?: string | null;
-  onClose: () => void;
-}) {
+export function ProximaConsulta({ animalId, nome, aberto, onClose }: { animalId: number; nome: string; aberto: boolean; onClose: () => void }) {
   const t = useT();
   const isMobile = useIsMobile();
   const notifyError = useNotifyError();
@@ -70,29 +57,39 @@ export function ProximaConsulta({
   // Dia da inseminação marcada (pode mudar-se, e passa a ser a próxima consulta).
   const [diaIns, setDiaIns] = useState<string | null>(null);
 
+  // Dias mudados nas marcações automáticas (id da tarefa → dia).
+  const [mudadas, setMudadas] = useState<Record<number, string>>({});
+
   // Ao abrir: se já há uma consulta marcada, começa nela (muda-se em vez de criar outra).
   const marcada = q.data?.marcada;
-  const dgMarcado = q.data?.outras.find((o) => TAREFAS_DG.includes(o.tipo))?.data;
-  const sugerida =
-    dg === "Positivo"
-      ? (dgMarcado ?? null)
-      : dg === "Inconclusivo" || dg === "Sem exame"
-        ? (dgMarcado ?? dayjs().add(DIAS_REPETIR_DG, "day").format(FMT))
-        : null;
   useEffect(() => {
     if (!aberto) return;
-    setData(sugerida ?? marcada?.data ?? null);
+    setMudadas({});
+    setData(marcada?.data ?? null);
     setObs(marcada?.observacoes ?? "");
     setTerminar(false);
     setPalavra("");
     setDiaIns(q.data?.inseminar?.data ?? null);
-  }, [aberto, sugerida, marcada?.data, marcada?.observacoes, q.data?.inseminar?.data]);
+  }, [aberto, marcada?.data, marcada?.observacoes, q.data?.inseminar?.data]);
 
   const atualizar = () => {
     for (const k of [["animal", animalId], ["trabalho"], ["dashboard"]]) queryClient.invalidateQueries({ queryKey: k });
   };
+  const tarefasMudadas = Object.entries(mudadas).map(([id, d]) => ({ id: Number(id), data: d }));
+  const confirmarAuto = useMutation({
+    mutationFn: () => api(`/animais/${animalId}/proxima-consulta/automaticas`, "PUT", { tarefas: tarefasMudadas }),
+    onSuccess: () => {
+      atualizar();
+      notifySuccess(t("web.next_visit.auto_saved"));
+      onClose();
+    },
+    onError: notifyError,
+  });
   const marcar = useMutation({
-    mutationFn: () => api(`/animais/${animalId}/proxima-consulta`, "PUT", { data, observacoes: obs, mover_dg: !!sugerida }),
+    mutationFn: async () => {
+      if (tarefasMudadas.length) await api(`/animais/${animalId}/proxima-consulta/automaticas`, "PUT", { tarefas: tarefasMudadas });
+      return api(`/animais/${animalId}/proxima-consulta`, "PUT", { data, observacoes: obs });
+    },
     onSuccess: () => {
       atualizar();
       notifySuccess(t("web.next_visit.saved", { data: dayjs(data).format("DD/MM/YYYY") }));
@@ -123,23 +120,20 @@ export function ProximaConsulta({
   const diasEscolhidos = data ? dayjs(data).startOf("day").diff(dayjs().startOf("day"), "day") : null;
   const palavraCerta = palavra.trim().toUpperCase() === PALAVRA;
   const titulo = t("web.next_visit.title", { name: nome });
-  const fmt = (d: string) => dayjs(d).format("DD/MM");
 
   const ins = q.data?.inseminar;
   const outras = (q.data?.outras ?? []).filter((o) => !(ins && o.tipo === "inseminar"));
-  const jaMarcado = !!outras.length && (
-    <div>
-      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-        {t("web.next_visit.already")}:
-      </Typography.Text>{" "}
-      {outras.map((o) => `${t(`web.task.${o.tipo}`)} ${fmt(o.data)}`).join(" · ")}
-    </div>
-  );
   const hoje = dayjs().startOf("day");
+  const diaDe = (o: { id: number; data: string }) => mudadas[o.id] ?? o.data;
+  const mudar = (id: number, d: string | null) => d && setMudadas((m) => ({ ...m, [id]: d }));
+  // Já há marcações automáticas: confirmam-se (com os dias mudados) sem marcar outra consulta.
+  const automaticas = outras.length > 0;
+  const nomeTarefa = (o: { tipo: string; motivo: string | null }) =>
+    o.tipo === "tratamento" && o.motivo ? o.motivo.replace(/^Tratamento:\s*/, "") : t(`web.task.${o.tipo}`);
   const textoMarcada = marcada && t("web.next_visit.current", { data: dayjs(marcada.data).format("DD/MM/YYYY") });
   // Receptora sem embrião ao D10+: sugere-se PG (marca-se no TX ou define-se a próxima consulta).
   const pg = q.data?.receptora?.sugerir_pg && t("web.embryo.pg_alert", { n: q.data.receptora.dia });
-  const textoSugerida = sugerida && t(`web.next_visit.suggested_${dg === "Positivo" ? "positive" : "repeat"}`, { data: dayjs(sugerida).format("DD/MM/YYYY") });
+
 
   if (isMobile)
     return (
@@ -161,7 +155,22 @@ export function ProximaConsulta({
         ) : (
           <>
             {pg && <div style={{ background: "#fff7e6", border: "1px solid #ffd591", borderRadius: 8, padding: 10, marginBottom: 10, fontSize: 13 }}>{pg}</div>}
-            {jaMarcado && <div style={{ fontSize: 13, marginBottom: 8 }}>{jaMarcado}</div>}
+            {automaticas && (
+              <>
+                <div style={{ fontSize: 13, color: "#666", marginBottom: 4 }}>{t("web.next_visit.auto")}</div>
+                <List style={{ margin: "0 -16px 8px" }}>
+                  {outras.map((o) => (
+                    <List.Item key={o.id} prefix={<span style={{ width: 120, display: "inline-block", fontSize: 14 }}>{nomeTarefa(o)}</span>}>
+                      <DataCampo value={diaDe(o)} onChange={(v) => mudar(o.id, v)} min={hoje.toDate()} />
+                    </List.Item>
+                  ))}
+                </List>
+                <MButton block color="primary" loading={confirmarAuto.isPending} disabled={!!data && data !== marcada?.data} onClick={() => confirmarAuto.mutate()}>
+                  {t("web.next_visit.auto_ok")}
+                </MButton>
+                <div style={{ fontSize: 13, color: "#999", margin: "12px 0 4px" }}>{t("web.next_visit.auto_or")}</div>
+              </>
+            )}
             {ins && diaIns && (
               <div style={{ background: "#fff1f0", border: "1px solid #ffccc7", borderRadius: 8, padding: 10, marginBottom: 12 }}>
                 <div style={{ fontWeight: 600 }}>{t("web.next_visit.insemination", { data: dayjs(diaIns).format("DD/MM/YYYY") })}</div>
@@ -173,11 +182,7 @@ export function ProximaConsulta({
                 <div style={{ fontSize: 12, color: "#999", marginTop: 10 }}>{t("web.next_visit.or_other")}</div>
               </div>
             )}
-            {textoSugerida ? (
-              <div style={{ fontSize: 13, color: "var(--adm-color-primary)", marginBottom: 8 }}>{textoSugerida}</div>
-            ) : (
-              textoMarcada && <div style={{ fontSize: 13, color: "var(--adm-color-primary)", marginBottom: 8 }}>{textoMarcada}</div>
-            )}
+            {textoMarcada && <div style={{ fontSize: 13, color: "var(--adm-color-primary)", marginBottom: 8 }}>{textoMarcada}</div>}
             <div style={{ fontSize: 13, color: "#999", marginBottom: 6 }}>{t("web.next_visit.in")}</div>
             <Selector
               columns={7}
@@ -194,7 +199,15 @@ export function ProximaConsulta({
                 <MInput value={obs} onChange={setObs} maxLength={300} placeholder={t("web.next_visit.notes_placeholder")} clearable />
               </List.Item>
             </List>
-            <MButton block color="primary" disabled={!data} loading={marcar.isPending} onClick={() => marcar.mutate()} style={{ marginTop: 12 }}>
+            <MButton
+              block
+              color="primary"
+              fill={automaticas ? "outline" : "solid"}
+              disabled={!data}
+              loading={marcar.isPending}
+              onClick={() => marcar.mutate()}
+              style={{ marginTop: 12 }}
+            >
               {t("web.next_visit.save")}
             </MButton>
             <MButton block fill="outline" onClick={onClose} style={{ marginTop: 8 }}>
@@ -239,7 +252,17 @@ export function ProximaConsulta({
             )}
             <Flex gap={8}>
               <Button onClick={onClose}>{t("web.next_visit.back")}</Button>
-              <Button type="primary" disabled={!data} loading={marcar.isPending} onClick={() => marcar.mutate()}>
+              {automaticas && (
+                <Button
+                  type="primary"
+                  disabled={!!data && data !== marcada?.data}
+                  loading={confirmarAuto.isPending}
+                  onClick={() => confirmarAuto.mutate()}
+                >
+                  {t("web.next_visit.auto_ok")}
+                </Button>
+              )}
+              <Button type={automaticas ? "default" : "primary"} disabled={!data} loading={marcar.isPending} onClick={() => marcar.mutate()}>
                 {t("web.next_visit.save")}
               </Button>
             </Flex>
@@ -254,7 +277,28 @@ export function ProximaConsulta({
         </Flex>
       ) : (
         <Flex vertical gap={12}>
-          {jaMarcado}
+          {automaticas && (
+            <div>
+              <Typography.Text type="secondary">{t("web.next_visit.auto")}</Typography.Text>
+              <Flex vertical gap={6} style={{ marginTop: 6 }}>
+                {outras.map((o) => (
+                  <Flex key={o.id} justify="space-between" align="center" gap={8}>
+                    <Typography.Text>{nomeTarefa(o)}</Typography.Text>
+                    <DatePicker
+                      format={FORMATO_DATA}
+                      allowClear={false}
+                      value={dayjs(diaDe(o))}
+                      disabledDate={(d: Dayjs) => d.isBefore(hoje, "day")}
+                      onChange={(d) => mudar(o.id, d ? d.format(FMT) : null)}
+                    />
+                  </Flex>
+                ))}
+              </Flex>
+              <Typography.Text type="secondary" style={{ display: "block", marginTop: 10 }}>
+                {t("web.next_visit.auto_or")}
+              </Typography.Text>
+            </div>
+          )}
           {ins && diaIns && (
             <Alert
               type="error"
@@ -283,7 +327,7 @@ export function ProximaConsulta({
           )}
           {ins && <Typography.Text type="secondary">{t("web.next_visit.or_other")}</Typography.Text>}
           {pg && <Alert type="warning" showIcon title={pg} />}
-          {textoSugerida ? <Alert type="info" showIcon title={textoSugerida} /> : textoMarcada && <Alert type="info" showIcon title={textoMarcada} />}
+          {textoMarcada && <Alert type="info" showIcon title={textoMarcada} />}
           <div>
             <Typography.Text type="secondary">{t("web.next_visit.in")}</Typography.Text>
             <Segmented
