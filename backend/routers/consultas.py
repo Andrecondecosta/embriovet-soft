@@ -134,6 +134,9 @@ def estado(animal_id: int, user: dict = Depends(get_current_user)):
 class MarcarIn(BaseModel):
     data: date
     observacoes: str | None = Field(default=None, max_length=300)
+    # Depois de um DG (positivo → confirmação seguinte; inconclusivo/sem
+    # exame → repetir): o DG marcado passa para o dia escolhido.
+    mover_dg: bool = False
 
 
 @router.put("/{animal_id:int}/proxima-consulta")
@@ -146,7 +149,22 @@ def marcar(animal_id: int, d: MarcarIn, user: dict = Depends(get_current_user)):
         with conn.cursor() as cur:
             _egua(cur, animal_id)
             m = _marcada(cur, animal_id)
-            if m:
+            movido = None
+            if d.mover_dg:
+                cur.execute(
+                    """UPDATE trabalho_diario SET data_tarefa = %s, urgencia = %s,
+                              motivo = CASE WHEN %s = '' THEN motivo ELSE LEFT(motivo || ' — ' || %s, 500) END
+                       WHERE id = (SELECT id FROM trabalho_diario WHERE animal_id = %s AND NOT concluida
+                                   AND tipo IN ('diagnostico_gestacao', 'confirmacao_gestacao', 'segunda_confirmacao')
+                                   AND data_tarefa > equicore_hoje() ORDER BY data_tarefa, id LIMIT 1)
+                       RETURNING id""",
+                    (d.data, _urgencia(d.data), obs, obs, animal_id),
+                )
+                movido = cur.fetchone()
+            if movido:
+                # O DG marcado é a própria próxima consulta (não fica outra no mesmo dia).
+                _so_esta(cur, animal_id, date.min, user["username"])
+            elif m:
                 # Só uma consulta marcada por égua: marcar de novo muda-a.
                 cur.execute(
                     "UPDATE trabalho_diario SET data_tarefa = %s, motivo = %s, urgencia = %s, utilizador = %s WHERE id = %s",
@@ -162,7 +180,8 @@ def marcar(animal_id: int, d: MarcarIn, user: dict = Depends(get_current_user)):
                     (animal_id, _obter_estadia_activa(animal_id), d.data, motivo, _urgencia(d.data), user["username"][:50]),
                 )
                 manter = cur.fetchone()[0]
-            _so_esta(cur, animal_id, d.data, user["username"], manter)
+            if not movido:
+                _so_esta(cur, animal_id, d.data, user["username"], manter)
             cur.execute(
                 "UPDATE animais SET falta_proxima_consulta = FALSE, consultas_terminadas_em = NULL, consultas_terminadas_por = NULL WHERE id = %s",
                 (animal_id,),

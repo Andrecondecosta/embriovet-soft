@@ -1009,7 +1009,13 @@ function PorEnviar({ animalId }: { animalId: number }) {
 const ovulou = (d: Dados) =>
   [d.OE, d.OD].some((o) => o?.foliculos.some((f) => f.achados.includes("OV"))) || d.OVU?.ovulacao === "sim";
 
-export function RegistoClinico({ animal, onConsulta }: { animal: Animal; onConsulta?: (ovulacao: string | null) => void }) {
+export function RegistoClinico({
+  animal,
+  onConsulta,
+}: {
+  animal: Animal;
+  onConsulta?: (ovulacao: string | null, dg?: string | null) => void;
+}) {
   const t = useT();
   const isMobile = useIsMobile();
   const navigate = useNavigate();
@@ -1350,7 +1356,7 @@ export function RegistoClinico({ animal, onConsulta }: { animal: Animal; onConsu
         // Consulta gravada: marca-se já a próxima (obrigatório). Com ovulação,
         // primeiro pergunta-se o passo seguinte (diagnóstico, transferência, sem efeito).
         // Na receptora a OV é só o D0 (sem o quadro das dadoras).
-        onConsulta?.(ovulou(novo.dados) && animal.tipo !== "receptora" ? dayjs(novo.data).format("YYYY-MM-DD") : null);
+        onConsulta?.(ovulou(novo.dados) && animal.tipo !== "receptora" ? dayjs(novo.data).format("YYYY-MM-DD") : null, novo.dados.DG ?? null);
       }
       setNovo(null);
     } catch (err) {
@@ -1392,7 +1398,8 @@ export function RegistoClinico({ animal, onConsulta }: { animal: Animal; onConsu
     ["!", () => setNovo({ ...novo, prioritario: !novo.prioritario }), novo.prioritario, false],
   ];
   // Tarefa D+1 (verificar ovulação): responde-se com os ovários.
-  const faltaOvarios = pedeHoje && r.pede.ovulacao && !dados.OE && !dados.OD && !dados.OVU;
+  // Com DG positivo já não é preciso ver os ovários.
+  const faltaOvarios = pedeHoje && r.pede.ovulacao && dados.DG !== "Positivo" && !dados.OE && !dados.OD && !dados.OVU;
   const faltaHoje = [
     ...(faltaOvarios ? ["OE/OD"] : []),
     ...acoes.filter(([, , ativo, obrigatorio]) => obrigatorio && !ativo).map(([rotulo]) => rotulo),

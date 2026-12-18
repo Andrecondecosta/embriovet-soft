@@ -32,15 +32,32 @@ export const useEstadoConsulta = (animalId: number, ativo = true) =>
   });
 
 const PALAVRA = "TERMINAR";
+const TAREFAS_DG = ["diagnostico_gestacao", "confirmacao_gestacao", "segunda_confirmacao"];
+// DG inconclusivo / sem exame: volta a ver-se daqui a 2 dias.
+const DIAS_REPETIR_DG = 2;
 const DIAS = [1, 2, 3, 4, 5, 6, 7];
 const FMT = "YYYY-MM-DD";
 
 /**
- * Próxima consulta, obrigatória depois de gravar uma consulta: sem X nem
- * "Cancelar" — só se sai marcando o dia (1 a 7 dias ou outra data) ou
- * terminando as consultas da égua (escrevendo TERMINAR).
+ * Próxima consulta, depois de gravar uma consulta: marca-se o dia (1 a 7 dias
+ * ou outra data), terminam-se as consultas da égua (escrevendo TERMINAR) ou
+ * volta-se à ficha (continua a faltar — a etiqueta vermelha volta a abrir isto).
+ * Depois de um DG sugere-se o dia: positivo → a confirmação seguinte;
+ * inconclusivo / sem exame → daqui a 2 dias (o DG marcado vai para o dia escolhido).
  */
-export function ProximaConsulta({ animalId, nome, aberto, onClose }: { animalId: number; nome: string; aberto: boolean; onClose: () => void }) {
+export function ProximaConsulta({
+  animalId,
+  nome,
+  aberto,
+  dg,
+  onClose,
+}: {
+  animalId: number;
+  nome: string;
+  aberto: boolean;
+  dg?: string | null;
+  onClose: () => void;
+}) {
   const t = useT();
   const isMobile = useIsMobile();
   const notifyError = useNotifyError();
@@ -55,20 +72,27 @@ export function ProximaConsulta({ animalId, nome, aberto, onClose }: { animalId:
 
   // Ao abrir: se já há uma consulta marcada, começa nela (muda-se em vez de criar outra).
   const marcada = q.data?.marcada;
+  const dgMarcado = q.data?.outras.find((o) => TAREFAS_DG.includes(o.tipo))?.data;
+  const sugerida =
+    dg === "Positivo"
+      ? (dgMarcado ?? null)
+      : dg === "Inconclusivo" || dg === "Sem exame"
+        ? (dgMarcado ?? dayjs().add(DIAS_REPETIR_DG, "day").format(FMT))
+        : null;
   useEffect(() => {
     if (!aberto) return;
-    setData(marcada?.data ?? null);
+    setData(sugerida ?? marcada?.data ?? null);
     setObs(marcada?.observacoes ?? "");
     setTerminar(false);
     setPalavra("");
     setDiaIns(q.data?.inseminar?.data ?? null);
-  }, [aberto, marcada?.data, marcada?.observacoes, q.data?.inseminar?.data]);
+  }, [aberto, sugerida, marcada?.data, marcada?.observacoes, q.data?.inseminar?.data]);
 
   const atualizar = () => {
     for (const k of [["animal", animalId], ["trabalho"], ["dashboard"]]) queryClient.invalidateQueries({ queryKey: k });
   };
   const marcar = useMutation({
-    mutationFn: () => api(`/animais/${animalId}/proxima-consulta`, "PUT", { data, observacoes: obs }),
+    mutationFn: () => api(`/animais/${animalId}/proxima-consulta`, "PUT", { data, observacoes: obs, mover_dg: !!sugerida }),
     onSuccess: () => {
       atualizar();
       notifySuccess(t("web.next_visit.saved", { data: dayjs(data).format("DD/MM/YYYY") }));
@@ -115,6 +139,7 @@ export function ProximaConsulta({ animalId, nome, aberto, onClose }: { animalId:
   const textoMarcada = marcada && t("web.next_visit.current", { data: dayjs(marcada.data).format("DD/MM/YYYY") });
   // Receptora sem embrião ao D10+: sugere-se PG (marca-se no TX ou define-se a próxima consulta).
   const pg = q.data?.receptora?.sugerir_pg && t("web.embryo.pg_alert", { n: q.data.receptora.dia });
+  const textoSugerida = sugerida && t(`web.next_visit.suggested_${dg === "Positivo" ? "positive" : "repeat"}`, { data: dayjs(sugerida).format("DD/MM/YYYY") });
 
   if (isMobile)
     return (
@@ -148,7 +173,11 @@ export function ProximaConsulta({ animalId, nome, aberto, onClose }: { animalId:
                 <div style={{ fontSize: 12, color: "#999", marginTop: 10 }}>{t("web.next_visit.or_other")}</div>
               </div>
             )}
-            {textoMarcada && <div style={{ fontSize: 13, color: "var(--adm-color-primary)", marginBottom: 8 }}>{textoMarcada}</div>}
+            {textoSugerida ? (
+              <div style={{ fontSize: 13, color: "var(--adm-color-primary)", marginBottom: 8 }}>{textoSugerida}</div>
+            ) : (
+              textoMarcada && <div style={{ fontSize: 13, color: "var(--adm-color-primary)", marginBottom: 8 }}>{textoMarcada}</div>
+            )}
             <div style={{ fontSize: 13, color: "#999", marginBottom: 6 }}>{t("web.next_visit.in")}</div>
             <Selector
               columns={7}
@@ -167,6 +196,9 @@ export function ProximaConsulta({ animalId, nome, aberto, onClose }: { animalId:
             </List>
             <MButton block color="primary" disabled={!data} loading={marcar.isPending} onClick={() => marcar.mutate()} style={{ marginTop: 12 }}>
               {t("web.next_visit.save")}
+            </MButton>
+            <MButton block fill="outline" onClick={onClose} style={{ marginTop: 8 }}>
+              {t("web.next_visit.back")}
             </MButton>
             {q.data?.pode_terminar && (
               <div style={{ textAlign: "center", marginTop: 14 }}>
@@ -205,9 +237,12 @@ export function ProximaConsulta({ animalId, nome, aberto, onClose }: { animalId:
             ) : (
               <span />
             )}
-            <Button type="primary" disabled={!data} loading={marcar.isPending} onClick={() => marcar.mutate()}>
-              {t("web.next_visit.save")}
-            </Button>
+            <Flex gap={8}>
+              <Button onClick={onClose}>{t("web.next_visit.back")}</Button>
+              <Button type="primary" disabled={!data} loading={marcar.isPending} onClick={() => marcar.mutate()}>
+                {t("web.next_visit.save")}
+              </Button>
+            </Flex>
           </Flex>
         )
       }
@@ -248,7 +283,7 @@ export function ProximaConsulta({ animalId, nome, aberto, onClose }: { animalId:
           )}
           {ins && <Typography.Text type="secondary">{t("web.next_visit.or_other")}</Typography.Text>}
           {pg && <Alert type="warning" showIcon title={pg} />}
-          {textoMarcada && <Alert type="info" showIcon title={textoMarcada} />}
+          {textoSugerida ? <Alert type="info" showIcon title={textoSugerida} /> : textoMarcada && <Alert type="info" showIcon title={textoMarcada} />}
           <div>
             <Typography.Text type="secondary">{t("web.next_visit.in")}</Typography.Text>
             <Segmented

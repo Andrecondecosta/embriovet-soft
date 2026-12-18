@@ -579,7 +579,9 @@ def criar(animal_id: int, d: RegistoIn, user: dict = Depends(get_current_user)):
     pede = _pede(animal_id)
     # Tarefa D+1 (verificar ovulação): responde-se com os ovários (OV/FH
     # no folículo). Registos antigos traziam o OVU, que ainda se aceita.
-    if pede["ovulacao"] and not (dados.OE or dados.OD or dados.OVU):
+    # DG positivo: já não é preciso ver os ovários (a ovulação já passou).
+    positivo = dados.DG == "Positivo"
+    if pede["ovulacao"] and not positivo and not (dados.OE or dados.OD or dados.OVU):
         raise _erro(422, "web.registo.error.ovulation_required")
     if pede["dg"] and not dados.DG:
         raise _erro(422, "web.registo.error.dg_required")
@@ -618,7 +620,7 @@ def criar(animal_id: int, d: RegistoIn, user: dict = Depends(get_current_user)):
                 # Verificar ovulação por fazer e ainda sem ovulação: volta a
                 # verificar amanhã, até se marcar OV (é a ovulação que abre
                 # o passo seguinte — diagnóstico, transferência ou sem efeito).
-                if pede["ovulacao"] and not _ovulou(dados):
+                if pede["ovulacao"] and not _ovulou(dados) and not positivo:
                     amanha = dia_de_hoje() + timedelta(days=1)
                     cur.execute(
                         """SELECT 1 FROM trabalho_diario WHERE animal_id = %s AND NOT concluida
@@ -636,6 +638,14 @@ def criar(animal_id: int, d: RegistoIn, user: dict = Depends(get_current_user)):
                         """UPDATE trabalho_diario SET concluida = TRUE, data_conclusao = equicore_hoje(), concluida_por = %s,
                                   observacoes_conclusao = 'Ovulação vista'
                            WHERE animal_id = %s AND NOT concluida AND tipo = 'verificar_ovulacao' AND data_tarefa > equicore_hoje()""",
+                        (user["username"][:50], animal_id),
+                    )
+                # Gestante: nenhum "Verificar ovulação" fica por fazer (nem o de hoje / em atraso).
+                if positivo:
+                    cur.execute(
+                        """UPDATE trabalho_diario SET concluida = TRUE, data_conclusao = equicore_hoje(), concluida_por = %s,
+                                  observacoes_conclusao = 'DG positivo'
+                           WHERE animal_id = %s AND NOT concluida AND tipo = 'verificar_ovulacao'""",
                         (user["username"][:50], animal_id),
                     )
                 if t and t.inducao:

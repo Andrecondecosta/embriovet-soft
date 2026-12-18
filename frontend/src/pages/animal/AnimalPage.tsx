@@ -22,7 +22,7 @@ import { LocalizacaoExterna } from "./Localizacao";
 import { AlertasTab, EstadiasAnimalTab, FertilidadeTab, ProducaoTab, ReprodutivoTab } from "./OutrosTabs";
 
 /** Separadores da ficha — como a app atual, variam com o tipo do animal. */
-function separadores(animal: Animal, onConsulta: (ovulacao: string | null) => void) {
+function separadores(animal: Animal, onConsulta: (ovulacao: string | null, dg?: string | null) => void) {
   if (animal.tipo === "garanhao")
     return [
       { id: "resumo", label: "web.animal.tab.summary", el: <ResumoTab animal={animal} /> },
@@ -55,6 +55,8 @@ export function AnimalPage() {
   const [mudarTipo, setMudarTipo] = useState<EntradaAberta | null>(null);
   // Próxima consulta: abre sozinha depois de gravar uma consulta.
   const [proxima, setProxima] = useState(false);
+  // O DG dessa consulta (sugere o dia da próxima: confirmação ou repetir).
+  const [dg, setDg] = useState<string | null>(null);
   // Consulta com ovulação: antes, o quadro do passo seguinte (dia da ovulação).
   const [ovulacao, setOvulacao] = useState<string | null>(null);
   const consulta = useEstadoConsulta(id, !!animal && animal.tipo !== "garanhao").data;
@@ -74,7 +76,11 @@ export function AnimalPage() {
       <Spin style={{ display: "block", margin: 48 }} />
     );
 
-  const tabs = separadores(animal, (ov) => (ov ? setOvulacao(ov) : setProxima(true)));
+  const tabs = separadores(animal, (ov, d) => {
+    setDg(d ?? null);
+    if (ov) setOvulacao(ov);
+    else setProxima(true);
+  });
   const tab = tabs.find((x) => x.id === params.get("tab"))?.id ?? "resumo";
   const mudar = (v: string) => setParams((p) => (v === "resumo" ? p.delete("tab") : p.set("tab", v), p), { replace: true });
   const etiquetas = (
@@ -146,7 +152,16 @@ export function AnimalPage() {
     <>
       <RegistarSaida estadia={saida} onClose={() => setSaida(null)} />
       <MudarTipo entrada={mudarTipo} onClose={() => setMudarTipo(null)} />
-      {animal.tipo !== "garanhao" && <ProximaConsulta animalId={animal.id} nome={animal.nome} aberto={proxima} onClose={() => setProxima(false)} />}
+      {animal.tipo !== "garanhao" && <ProximaConsulta
+          animalId={animal.id}
+          nome={animal.nome}
+          aberto={proxima}
+          dg={dg}
+          onClose={() => {
+            setProxima(false);
+            setDg(null);
+          }}
+        />}
       {animal.tipo !== "garanhao" && (
         <AposOvulacao
           animalId={animal.id}

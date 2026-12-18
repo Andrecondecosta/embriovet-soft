@@ -626,3 +626,36 @@ def test_lavagem_com_produtos_e_sem_vezes(ctx):
     assert outro in g["lavagens"] and {"Betadine", "Vinagre", "DMSO"} <= set(g["lavagens"])
     motivo = _todas("SELECT motivo FROM trabalho_diario WHERE animal_id = %s AND tipo = 'tratamento' AND NOT concluida", (aid,))[0][0]
     assert motivo == f"Tratamento: Ocitocina 8h · PG · Lavagem Betadine + DMSO + {outro}"
+
+
+def test_dg_positivo_sem_ovarios_e_proxima_consulta_e_a_confirmacao(ctx):
+    c, aid = ctx["c"], ctx["animal"](tarefa="verificar_ovulacao")
+    _inseminada_ha(aid, 14)
+    _exec(
+        """INSERT INTO trabalho_diario (animal_id, estadia_id, data_tarefa, tipo, motivo)
+           SELECT %s, id, CURRENT_DATE, 'diagnostico_gestacao', 'DG' FROM estadias WHERE animal_id = %s""",
+        (aid, aid),
+    )
+    abertas = lambda tipo: _todas(  # noqa: E731
+        "SELECT data_tarefa FROM trabalho_diario WHERE animal_id = %s AND tipo = %s AND NOT concluida", (aid, tipo)
+    )
+    # Positivo: grava sem os ovários e já não volta o "Verificar ovulação".
+    r = c.post(f"/api/animais/{aid}/registos", json=_registo(DG="Positivo"))
+    assert r.status_code == 201 and abertas("verificar_ovulacao") == []
+    assert abertas("confirmacao_gestacao") == [(date.today() + timedelta(days=14),)]
+    # A próxima consulta noutro dia leva a confirmação para lá (e não fica outra consulta).
+    dia = date.today() + timedelta(days=16)
+    assert c.put(f"/api/animais/{aid}/proxima-consulta", json={"data": dia.isoformat(), "mover_dg": True}).status_code == 200
+    assert abertas("confirmacao_gestacao") == [(dia,)] and abertas("observacao_clinica") == []
+    assert c.get(f"/api/animais/{aid}/proxima-consulta").json()["falta"] is False
+
+
+def test_dg_inconclusivo_repetir_no_dia_escolhido(ctx):
+    c, aid = ctx["c"], ctx["animal"]()
+    _inseminada_ha(aid, 14)
+    assert c.post(f"/api/animais/{aid}/registos", json=_registo(DG="Inconclusivo")).status_code == 201
+    repetir = "SELECT data_tarefa FROM trabalho_diario WHERE animal_id = %s AND motivo LIKE 'Repetir DG%%' AND NOT concluida"
+    assert _todas(repetir, (aid,)) == [(date.today() + timedelta(days=2),)]
+    dia = date.today() + timedelta(days=3)
+    assert c.put(f"/api/animais/{aid}/proxima-consulta", json={"data": dia.isoformat(), "mover_dg": True}).status_code == 200
+    assert _todas(repetir, (aid,)) == [(dia,)]
