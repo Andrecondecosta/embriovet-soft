@@ -33,6 +33,8 @@ export const useEstadoConsulta = (animalId: number, ativo = true) =>
   });
 
 const PALAVRA = "TERMINAR";
+// Tratamentos já têm o dia definido e não precisam de consulta: não servem de próxima consulta.
+const TRATAMENTOS = ["tratamento", "induzir"];
 const DIAS = [1, 2, 3, 4, 5, 6, 7];
 const FMT = "YYYY-MM-DD";
 
@@ -137,7 +139,9 @@ export function ProximaConsulta({
   const titulo = t("web.next_visit.title", { name: nome });
 
   const ins = q.data?.inseminar;
-  const outras = (q.data?.outras ?? []).filter((o) => !(ins && o.tipo === "inseminar"));
+  const todas = (q.data?.outras ?? []).filter((o) => !(ins && o.tipo === "inseminar"));
+  const outras = todas.filter((o) => !TRATAMENTOS.includes(o.tipo));
+  const tratamentos = todas.filter((o) => TRATAMENTOS.includes(o.tipo));
   const hoje = dayjs().startOf("day");
   const diaDe = (o: { id: number; data: string }) => mudadas[o.id] ?? o.data;
   const mudar = (id: number, d: string | null) => d && setMudadas((m) => ({ ...m, [id]: d }));
@@ -145,6 +149,14 @@ export function ProximaConsulta({
   const automaticas = outras.length > 0;
   const nomeTarefa = (o: { tipo: string; motivo: string | null }) =>
     o.tipo === "tratamento" && o.motivo ? o.motivo.replace(/^Tratamento:\s*/, "") : t(`web.task.${o.tipo}`);
+  const jaTratamentos = !!tratamentos.length && (
+    <div>
+      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+        {t("web.next_visit.already")}:
+      </Typography.Text>{" "}
+      {tratamentos.map((o) => `${nomeTarefa(o)} ${dayjs(o.data).format("DD/MM")}`).join(" · ")}
+    </div>
+  );
   const textoMarcada = marcada && t("web.next_visit.current", { data: dayjs(marcada.data).format("DD/MM/YYYY") });
   // Receptora sem embrião ao D10+: sugere-se PG (marca-se no TX ou define-se a próxima consulta).
   const pg = q.data?.receptora?.sugerir_pg && t("web.embryo.pg_alert", { n: q.data.receptora.dia });
@@ -170,6 +182,7 @@ export function ProximaConsulta({
         ) : (
           <>
             {pg && <div style={{ background: "#fff7e6", border: "1px solid #ffd591", borderRadius: 8, padding: 10, marginBottom: 10, fontSize: 13 }}>{pg}</div>}
+            {jaTratamentos && <div style={{ fontSize: 13, marginBottom: 8 }}>{jaTratamentos}</div>}
             {automaticas && (
               <>
                 <div style={{ fontSize: 13, color: "#666", marginBottom: 4 }}>{t("web.next_visit.auto")}</div>
@@ -291,6 +304,7 @@ export function ProximaConsulta({
         </Flex>
       ) : (
         <Flex vertical gap={12}>
+          {jaTratamentos}
           {automaticas && (
             <div>
               <Typography.Text type="secondary">{t("web.next_visit.auto")}</Typography.Text>

@@ -672,3 +672,9 @@ def test_dg_inconclusivo_repetir_no_dia_escolhido(ctx):
     # Nem mudar para o passado.
     r = c.put(f"/api/animais/{aid}/proxima-consulta/automaticas", json={"tarefas": [{"id": tid, "data": "2020-01-01"}]})
     assert r.status_code == 422
+
+
+def test_tratamento_marcado_nao_serve_de_proxima_consulta(ctx):
+    c, aid = ctx["c"], ctx["animal"](tarefa="tratamento")
+    r = c.put(f"/api/animais/{aid}/proxima-consulta/automaticas", json={"tarefas": []})
+    assert r.json()["detail"]["code"] == "web.next_visit.error.nothing_scheduled"

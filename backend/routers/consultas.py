@@ -183,8 +183,9 @@ class AutomaticasIn(BaseModel):
 @router.put("/{animal_id:int}/proxima-consulta/automaticas")
 def automaticas(animal_id: int, d: AutomaticasIn, user: dict = Depends(get_current_user)):
     """O que o sistema já marcou sozinho (DG, confirmações, verificar
-    ovulação, tratamentos…) serve de próxima consulta: mudam-se as datas
-    (se for preciso) em vez de marcar outra consulta por cima."""
+    ovulação…) serve de próxima consulta: mudam-se as datas (se for preciso)
+    em vez de marcar outra consulta por cima. Os tratamentos não contam (já
+    têm o dia e não precisam de consulta)."""
     if any(x.data < dia_de_hoje() for x in d.tarefas):
         raise _erro(422, "web.next_visit.error.past")
     with get_connection() as conn:
@@ -197,7 +198,8 @@ def automaticas(animal_id: int, d: AutomaticasIn, user: dict = Depends(get_curre
                     (x.data, _urgencia(x.data), x.id, animal_id),
                 )
             cur.execute(
-                "SELECT 1 FROM trabalho_diario WHERE animal_id = %s AND NOT concluida AND data_tarefa >= equicore_hoje() LIMIT 1",
+                """SELECT 1 FROM trabalho_diario WHERE animal_id = %s AND NOT concluida AND data_tarefa >= equicore_hoje()
+                   AND tipo NOT IN ('tratamento', 'induzir') LIMIT 1""",
                 (animal_id,),
             )
             if not cur.fetchone():
