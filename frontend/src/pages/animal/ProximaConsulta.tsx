@@ -37,14 +37,28 @@ const DIAS = [1, 2, 3, 4, 5, 6, 7];
 const FMT = "YYYY-MM-DD";
 
 /**
- * Próxima consulta, depois de gravar uma consulta. Se o sistema já marcou
+ * Próxima consulta, depois de gravar uma consulta. "Voltar" (ou tocar fora
+ * do quadro) volta à consulta onde se estava, se veio de uma (`onVoltar`).
+ * Se o sistema já marcou
  * alguma coisa (DG, confirmações, verificar ovulação, tratamentos…), mostra-se
  * com o dia para mudar e basta confirmar — não se marca outra por cima. Senão
  * marca-se o dia (1 a 7 dias ou outra data), terminam-se as consultas da égua
  * (escrevendo TERMINAR) ou volta-se à ficha (continua a faltar — a etiqueta
  * vermelha volta a abrir isto).
  */
-export function ProximaConsulta({ animalId, nome, aberto, onClose }: { animalId: number; nome: string; aberto: boolean; onClose: () => void }) {
+export function ProximaConsulta({
+  animalId,
+  nome,
+  aberto,
+  onClose,
+  onVoltar,
+}: {
+  animalId: number;
+  nome: string;
+  aberto: boolean;
+  onClose: () => void;
+  onVoltar?: () => void;
+}) {
   const t = useT();
   const isMobile = useIsMobile();
   const notifyError = useNotifyError();
@@ -72,6 +86,8 @@ export function ProximaConsulta({ animalId, nome, aberto, onClose }: { animalId:
     setDiaIns(q.data?.inseminar?.data ?? null);
   }, [aberto, marcada?.data, marcada?.observacoes, q.data?.inseminar?.data]);
 
+  const voltar = onVoltar ?? onClose;
+  const textoVoltar = t(onVoltar ? "web.next_visit.back_visit" : "web.next_visit.back");
   const atualizar = () => {
     for (const k of [["animal", animalId], ["trabalho"], ["dashboard"]]) queryClient.invalidateQueries({ queryKey: k });
   };
@@ -137,7 +153,7 @@ export function ProximaConsulta({ animalId, nome, aberto, onClose }: { animalId:
 
   if (isMobile)
     return (
-      <Popup visible={aberto} bodyStyle={{ borderTopLeftRadius: 12, borderTopRightRadius: 12, padding: "14px 16px", paddingBottom: "calc(14px + env(safe-area-inset-bottom))" }}>
+      <Popup visible={aberto} onMaskClick={voltar} bodyStyle={{ borderTopLeftRadius: 12, borderTopRightRadius: 12, padding: "14px 16px", paddingBottom: "calc(14px + env(safe-area-inset-bottom))" }}>
         <div style={{ fontWeight: 600, fontSize: 16, marginBottom: 10 }}>{terminar ? t("web.next_visit.end_title") : titulo}</div>
         {terminar ? (
           <>
@@ -210,8 +226,8 @@ export function ProximaConsulta({ animalId, nome, aberto, onClose }: { animalId:
             >
               {t("web.next_visit.save")}
             </MButton>
-            <MButton block fill="outline" onClick={onClose} style={{ marginTop: 8 }}>
-              {t("web.next_visit.back")}
+            <MButton block fill="outline" onClick={voltar} style={{ marginTop: 8 }}>
+              {textoVoltar}
             </MButton>
             {q.data?.pode_terminar && (
               <div style={{ textAlign: "center", marginTop: 14 }}>
@@ -230,8 +246,7 @@ export function ProximaConsulta({ animalId, nome, aberto, onClose }: { animalId:
       open={aberto}
       title={terminar ? t("web.next_visit.end_title") : titulo}
       closable={false}
-      mask={{ closable: false }}
-      keyboard={false}
+      onCancel={voltar}
       width={480}
       footer={
         terminar ? (
@@ -251,7 +266,7 @@ export function ProximaConsulta({ animalId, nome, aberto, onClose }: { animalId:
               <span />
             )}
             <Flex gap={8}>
-              <Button onClick={onClose}>{t("web.next_visit.back")}</Button>
+              <Button onClick={voltar}>{textoVoltar}</Button>
               {automaticas && (
                 <Button
                   type="primary"

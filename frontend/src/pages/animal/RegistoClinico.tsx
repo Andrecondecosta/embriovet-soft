@@ -1009,7 +1009,14 @@ function PorEnviar({ animalId }: { animalId: number }) {
 const ovulou = (d: Dados) =>
   [d.OE, d.OD].some((o) => o?.foliculos.some((f) => f.achados.includes("OV"))) || d.OVU?.ovulacao === "sim";
 
-export function RegistoClinico({ animal, onConsulta }: { animal: Animal; onConsulta?: (ovulacao: string | null) => void }) {
+export function RegistoClinico({
+  animal,
+  onConsulta,
+}: {
+  animal: Animal;
+  /** Consulta gravada: abre a próxima consulta; `voltar` reabre esta consulta para corrigir. */
+  onConsulta?: (ovulacao: string | null, voltar?: () => void) => void;
+}) {
   const t = useT();
   const isMobile = useIsMobile();
   const navigate = useNavigate();
@@ -1035,6 +1042,8 @@ export function RegistoClinico({ animal, onConsulta }: { animal: Animal; onConsu
   const [ino, setIno] = useState(false);
   const [detalhe, setDetalhe] = useState<Historico | null>(null);
   const [ultimoAberto, setUltimoAberto] = useState(false);
+  // A consulta acabada de gravar, reaberta pelo "Voltar à consulta" da próxima consulta.
+  const [reaberta, setReaberta] = useState<number | null>(null);
 
   const invalidar = () => {
     for (const k of [["animal", animal.id], ["trabalho"], ["dashboard"]]) queryClient.invalidateQueries({ queryKey: k });
@@ -1332,9 +1341,23 @@ export function RegistoClinico({ animal, onConsulta }: { animal: Animal; onConsu
   const submeter = async (confirmarPg = false): Promise<void> => {
     try {
       const res = await gravar.mutateAsync({ n: novo, confirmarPg });
-      if (novo.id) notifySuccess(t("web.animal.record_updated"));
-      else {
-        const x = res as { tarefas_concluidas: number; tarefas_criadas: number; resultado: string | null; dg_mesmo_dia: boolean };
+      // "Voltar à consulta": reabre esta consulta (já gravada) para corrigir.
+      const voltar = (id: unknown) =>
+        typeof id === "number"
+          ? () => {
+              setReaberta(id);
+              setNovo({ ...novo, id });
+            }
+          : undefined;
+      if (novo.id) {
+        notifySuccess(t("web.animal.record_updated"));
+        // Corrigida depois do "Voltar à consulta": a próxima consulta volta a abrir.
+        if (novo.id === reaberta) {
+          setReaberta(null);
+          onConsulta?.(null, voltar(novo.id));
+        }
+      } else {
+        const x = res as { id?: number; tarefas_concluidas: number; tarefas_criadas: number; resultado: string | null; dg_mesmo_dia: boolean };
         notifySuccess(
           [
             t("web.animal.record_saved"),
@@ -1350,7 +1373,7 @@ export function RegistoClinico({ animal, onConsulta }: { animal: Animal; onConsu
         // Consulta gravada: marca-se já a próxima (obrigatório). Com ovulação,
         // primeiro pergunta-se o passo seguinte (diagnóstico, transferência, sem efeito).
         // Na receptora a OV é só o D0 (sem o quadro das dadoras).
-        onConsulta?.(ovulou(novo.dados) && animal.tipo !== "receptora" ? dayjs(novo.data).format("YYYY-MM-DD") : null);
+        onConsulta?.(ovulou(novo.dados) && animal.tipo !== "receptora" ? dayjs(novo.data).format("YYYY-MM-DD") : null, voltar(x.id));
       }
       setNovo(null);
     } catch (err) {

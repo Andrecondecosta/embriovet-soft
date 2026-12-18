@@ -2663,6 +2663,7 @@ for _k, *_txt in [
     ("web.trips.notes_saved", "Notas gravadas.", "Notes saved.", "Notes enregistrées.", "Notizen gespeichert."),
     ("web.trips.edit_notes", "Notas", "Notes", "Notes", "Notizen"),
     ("web.next_visit.back", "Voltar à ficha", "Back to the record", "Retour à la fiche", "Zurück zur Akte"),
+    ("web.next_visit.back_visit", "Voltar à consulta", "Back to the visit", "Retour à la consultation", "Zurück zur Untersuchung"),
     ("web.next_visit.auto", "Já marcado pelo sistema (pode mudar-se o dia):", "Already scheduled by the system (the day can be changed):",
      "Déjà planifié par le système (le jour peut être modifié) :", "Vom System bereits geplant (Tag änderbar):"),
     ("web.next_visit.auto_ok", "Confirmar estas datas", "Confirm these dates", "Confirmer ces dates", "Diese Termine bestätigen"),
