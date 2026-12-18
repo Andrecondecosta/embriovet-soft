@@ -87,7 +87,6 @@ export function ProximaConsulta({
   }, [aberto, marcada?.data, marcada?.observacoes, q.data?.inseminar?.data]);
 
   const voltar = onVoltar ?? onClose;
-  const textoVoltar = t(onVoltar ? "web.next_visit.back_visit" : "web.next_visit.back");
   const atualizar = () => {
     for (const k of [["animal", animalId], ["trabalho"], ["dashboard"]]) queryClient.invalidateQueries({ queryKey: k });
   };
@@ -227,7 +226,7 @@ export function ProximaConsulta({
               {t("web.next_visit.save")}
             </MButton>
             <MButton block fill="outline" onClick={voltar} style={{ marginTop: 8 }}>
-              {textoVoltar}
+              {t("web.next_visit.back")}
             </MButton>
             {q.data?.pode_terminar && (
               <div style={{ textAlign: "center", marginTop: 14 }}>
@@ -266,7 +265,7 @@ export function ProximaConsulta({
               <span />
             )}
             <Flex gap={8}>
-              <Button onClick={voltar}>{textoVoltar}</Button>
+              <Button onClick={voltar}>{t("web.next_visit.back")}</Button>
               {automaticas && (
                 <Button
                   type="primary"
