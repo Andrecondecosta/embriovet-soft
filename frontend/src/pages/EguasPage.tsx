@@ -4,7 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Alert, Button, Card, Input, Segmented, Space, Table, Tag, Typography } from "antd";
 import { PlusOutlined } from "@ant-design/icons";
-import { DotLoading, ErrorBlock, FloatingBubble, List, SearchBar, Selector } from "antd-mobile";
+import { DotLoading, ErrorBlock, FloatingBubble, List, SearchBar, Selector, Tag as MTag } from "antd-mobile";
 import { AddOutline } from "antd-mobile-icons";
 
 import { api } from "../api/client";
@@ -37,6 +37,22 @@ interface Egua {
 }
 
 const fechada = (e: Egua) => (e.em_aberto ? 0 : 1);
+
+// Cores das etiquetas do computador (antd) no telemóvel (antd-mobile).
+const COR_MOVEL: Record<string, string> = {
+  blue: "#1677ff",
+  green: "#389e0d",
+  purple: "#722ed1",
+  cyan: "#08979c",
+  orange: "#d46b08",
+  red: "#cf1322",
+  default: "#8c8c8c",
+};
+const EtiquetaMovel = ({ texto, cor }: { texto: string; cor: string }) => (
+  <MTag color={COR_MOVEL[cor] ?? COR_MOVEL.default} fill="outline" style={{ marginRight: 4, marginTop: 4, whiteSpace: "normal" }}>
+    {texto}
+  </MTag>
+);
 
 /** Ordenar por uma coluna sem tirar as fechadas do fim (o antd inverte o
  * resultado na ordem descendente, por isso a separação inverte-se também). */
@@ -238,7 +254,28 @@ function EguasMobile({ novaEgua }: { novaEgua: () => void }) {
             <List.Item
               key={e.id}
               arrow
-              description={[e.proprietario ?? "—", x.naClinica(e), estadoRepro(e.repro)?.texto, textoCiclo(e.ciclo)?.texto, x.consulta(e), x.exame(e)].filter(Boolean).join(" · ")}
+              // O mesmo que as colunas do computador: tipo, dono, último registo,
+              // situação, estado, ciclo, próxima consulta e o resumo do exame.
+              description={
+                <>
+                  <div>
+                    {[
+                      t(`web.stays.animal.${e.tipo}`),
+                      e.proprietario ?? "—",
+                      e.ultimo_registo && `${t("web.daily.mares.col.last")} ${dataCurta(e.ultimo_registo)}`,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </div>
+                  <div>
+                    {x.naClinica(e) && <EtiquetaMovel texto={x.naClinica(e)!} cor={e.em_aberto === "externo" ? "default" : "green"} />}
+                    {estadoRepro(e.repro) && <EtiquetaMovel {...estadoRepro(e.repro)!} />}
+                    {textoCiclo(e.ciclo) && <EtiquetaMovel {...textoCiclo(e.ciclo)!} />}
+                    {x.consulta(e) && <EtiquetaMovel texto={x.consulta(e)!} cor={x.atrasada(e) ? "red" : "green"} />}
+                  </div>
+                  {x.exame(e) && <div style={{ marginTop: 4 }}>{x.exame(e)}</div>}
+                </>
+              }
               onClick={() => x.abrir(e)}
             >
               {e.nome}
